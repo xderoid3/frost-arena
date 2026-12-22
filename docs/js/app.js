@@ -1325,11 +1325,41 @@
     if (!url || url.indexOf('REPLACE_TUNNEL_HOST') >= 0) { updateServerStatusUI(false, 0); return; }
     statusChecking = true;
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 4500);
-    fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (r) { return r.json(); }).then(function (j) {
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 12000);
+    fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) {
       clearTimeout(timer); statusChecking = false;
       if (j && j.ok) updateServerStatusUI(true, j.online); else updateServerStatusUI(false, 0);
     }).catch(function () { clearTimeout(timer); statusChecking = false; updateServerStatusUI(false, 0); });
+  }
+
+  /* 联机节点域名自愈：从 GitHub Pages 上的 tunnel.json 拉取最新免费隧道域名
+   * （隧道重启换域名后，已安装的 APK 与已打开的 Pages 都会自动跟随最新地址） */
+  var tunnelRefreshing = false;
+  function refreshTunnelConfig(cb) {
+    if (tunnelRefreshing) { if (cb) cb(); return; }
+    var base = CFG.PAGES_URL || '';
+    if (!base || location.hostname === 'localhost' || location.hostname === '127.0.0.1') { if (cb) cb(); return; }
+    var url = base.replace(/\/?$/, '/') + 'tunnel.json?t=' + Date.now();
+    tunnelRefreshing = true;
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 7000);
+    fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      clearTimeout(timer); tunnelRefreshing = false;
+      if (j && j.host && /^[a-z0-9.-]+$/i.test(j.host)) {
+        if (CFG.TUNNEL_HOST !== j.host) {
+          CFG.TUNNEL_HOST = j.host;
+          CFG.WS_URL = j.ws || ('wss://' + j.host + '/ws');
+          CFG.HEALTH_URL = j.health || ('https://' + j.host + '/health');
+        }
+      }
+      if (cb) cb();
+    }).catch(function () { clearTimeout(timer); tunnelRefreshing = false; if (cb) cb(); });
   }
 
   /* ============================================================
@@ -1455,8 +1485,9 @@
 
     renderHome();
     startHomeAnim();
-    checkServerStatus();
-    setInterval(checkServerStatus, 20000);
+    refreshTunnelConfig(function () { checkServerStatus(); });
+    setInterval(function () { refreshTunnelConfig(function () { checkServerStatus(); }); }, 60000);
+    setInterval(checkServerStatus, 25000);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
