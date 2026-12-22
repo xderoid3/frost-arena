@@ -56,6 +56,7 @@
       name: '玩家' + Math.floor(1000 + Math.random() * 9000),
       stats: { runs: 0, kills: 0, pveWins: 0, pvpWins: 0 },
       tutorialSeen: false,
+      speed2x: false,
       muted: false
     };
   }
@@ -72,6 +73,7 @@
     if (s.equipped && !s.equipment.some(function (e) { return e.uid === s.equipped; })) s.equipped = null;
     s.stats = Object.assign({ runs: 0, kills: 0, pveWins: 0, pvpWins: 0 }, s.stats || {});
     s.tutorialSeen = !!s.tutorialSeen;
+    s.speed2x = !!s.speed2x;
     s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless') ? s.pveMode : 'endless';
     s.lineupBought = Math.max(0, Math.floor(Number(s.lineupBought) || 0));
     s.rebirths = Math.max(0, Math.floor(Number(s.rebirths) || 0));
@@ -619,6 +621,34 @@
     $('battleRoleTag').textContent = c.name;
     $('teamStrip').innerHTML = '';
     b._teamHtml = '';
+    updateSpeedBtn(b);
+  }
+
+  function battleCanControlSpeed(b) {
+    return !!b && !b.finished && !b.settled && (b.type === 'single' || (b.type === 'host' && b.mode === 'pve'));
+  }
+  function updateSpeedBtn(b) {
+    var btn = b && b.dom && b.dom.speedBtn; if (!btn) return;
+    var can = battleCanControlSpeed(b);
+    var shown = can ? (b.speed || 1) : (b.mode === 'pvp' ? 1 : (b.type === 'guest' ? (b.remoteSpeed || 1) : (b.speed || 1)));
+    var label = '⏩ ' + shown + '×';
+    if (btn.textContent !== label) btn.textContent = label;
+    btn.classList.toggle('on', shown === 2);
+    btn.classList.toggle('locked', !can);
+    btn.setAttribute('aria-pressed', shown === 2 ? 'true' : 'false');
+    btn.title = b.mode === 'pvp' ? '联机 PVP 不支持加速' : (can ? '点击切换 1× / 2× 速度' : '联机 PVE 由房主控制加速');
+  }
+  function toggleBattleSpeed() {
+    var b = battle;
+    if (!b || b.finished || b.settled) return;
+    if (b.mode === 'pvp') { toast('联机 PVP 不支持加速', 'warn'); SFX('hit'); return; }
+    if (!battleCanControlSpeed(b)) { toast('联机 PVE 由房主控制加速', 'warn'); SFX('hit'); return; }
+    b.speed = b.speed === 2 ? 1 : 2;
+    save.speed2x = b.speed === 2;
+    saveNow();
+    SFX('click');
+    updateSpeedBtn(b);
+    battleToast(b.speed === 2 ? '⏩ 已开启 2 倍速' : '已切回 1 倍速', '', 1000);
   }
 
   function openBattleScreen(b) {
@@ -633,8 +663,10 @@
       title: $('battleTitle'), sub: $('battleSub'), score: $('battleScore'), bossBar: $('bossBar'), bossFill: $('bossFill'), bossText: $('bossHpText'),
       team: $('teamStrip'), skillBtn: $('btnSkill'), skillName: $('skillBtnName'), skillCd: $('skillCdText'),
       skill2Btn: $('btnSkill2'), skill2Name: $('skillBtnName2'), skill2Cd: $('skillCdText2'),
-      respawn: $('pvpRespawn'), exit: $('btnExitBattle')
+      respawn: $('pvpRespawn'), exit: $('btnExitBattle'), speedBtn: $('btnSpeed')
     };
+    b.speed = (b.type === 'single' || (b.type === 'host' && b.mode === 'pve')) ? (save.speed2x ? 2 : 1) : 1;
+    b.remoteSpeed = 1;
     if (b.type === 'single') {
       b.dom.title.textContent = '单机 PVE · ' + (b.config.label || '自定义');
       b.latest = b.sim.snapshot(false);
@@ -677,7 +709,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.3');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.3.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -1309,7 +1341,7 @@
     b.lastBroadcast = performance.now();
     var evs = b.pendingEvs || []; b.pendingEvs = [];
     b.latest = b.latest || b.sim.snapshot(false);
-    sess.client.publish(sess.roomTopic, { t: 'state', from: sess.id, s: b.latest, ev: evs, ts: Date.now() });
+    sess.client.publish(sess.roomTopic, { t: 'state', from: sess.id, s: b.latest, ev: evs, spd: b.speed || 1, ts: Date.now() });
   }
 
   function hostSettleGroup(b, ownerId, reason) {
@@ -1395,7 +1427,7 @@
     var mv = readMove();
     var useSkill = !!b.input.skillQueued, useSkill2 = !!b.input.skill2Queued;
     var steps = 0, STEP = 1 / 30;
-    while (b.acc >= STEP && steps < 3) {
+    while (b.acc >= STEP && steps < 6) {
       var snap = b.sim.snapshot(false);
       var ctrl = syncControlled(b, snap.players);
       if (ctrl) b.sim.setInput(ctrl.id, { mx: mv.mx, my: mv.my, skill: useSkill && steps === 0, skill2: useSkill2 && steps === 0 });
@@ -1413,7 +1445,7 @@
       if (evs.length) { b.pendingEvs = (b.pendingEvs || []).concat(evs); handleBattleEvents(b, evs); }
       if (b.sim.status !== 'running') break;
     }
-    if (steps >= 3) b.acc = 0;
+    if (steps >= 6) b.acc = 0;
     b.latest = b.sim.snapshot(false);
     var now = performance.now();
     if (!b.lastBroadcast || now - b.lastBroadcast >= 66) flushHostState(b);
@@ -1461,6 +1493,7 @@
   function onNetState(b, m) {
     if (!m || !m.s) return;
     b.target = m.s; b.lastStateRecv = performance.now();
+    if (m.spd) b.remoteSpeed = m.spd === 2 ? 2 : 1;
     if (!b.viewReady) { b.view = cloneState(m.s); b.viewReady = true; }
     var evs = m.ev || [];
     if (evs.length) handleBattleEvents(b, evs);
@@ -1514,8 +1547,9 @@
     b.lastTs = ts;
 
     if (!b.paused && !b.finished && !modalOpen()) {
-      if (b.type === 'single') singleStep(b, dt);
-      else if (b.type === 'host') hostStep(b, dt);
+      var simSpeed = (b.type === 'single' || (b.type === 'host' && b.mode === 'pve')) ? (b.speed || 1) : 1;
+      if (b.type === 'single') singleStep(b, dt * simSpeed);
+      else if (b.type === 'host') hostStep(b, dt * simSpeed);
       else guestStep(b, dt);
     } else {
       b.acc = 0;
@@ -1552,7 +1586,7 @@
     var mv = readMove();
     var useSkill = !!b.input.skillQueued, useSkill2 = !!b.input.skill2Queued;
     var steps = 0, STEP = 1 / 60;
-    while (b.acc >= STEP && steps < 4) {
+    while (b.acc >= STEP && steps < 8) {
       var ctrl = syncControlled(b, b.latest ? b.latest.players : b.sim.snapshot(false).players);
       var pid = ctrl ? ctrl.id : b.controlledId;
       b.sim.setInput(pid, { mx: mv.mx, my: mv.my, skill: useSkill && steps === 0, skill2: useSkill2 && steps === 0 });
@@ -1562,7 +1596,7 @@
       b.acc -= STEP; steps++;
       if (b.sim.status !== 'running') break;
     }
-    if (steps >= 4) b.acc = 0;
+    if (steps >= 8) b.acc = 0;
     var evs = b.sim.drainEvents();
     if (evs.length) handleBattleEvents(b, evs);
   }
@@ -1656,6 +1690,7 @@
     } else if (!b.dom.bossBar.classList.contains('hidden')) {
       b.dom.bossBar.classList.add('hidden');
     }
+    updateSpeedBtn(b);
 
     // 队伍条
     var teamHtml = (st.players || []).map(function (p) {
@@ -1928,6 +1963,7 @@
         '<li>手机：拖动左下摇杆移动，角色会自动瞄准普攻；右下按钮释放技能。</li>' +
         '<li>电脑：WASD / 方向键移动，空格或 J 放技能 1，Q 或 E 放技能 2。</li>' +
         '<li>单机 PVE 里阵亡，或点「退出并结算」主动离开，都会按当前击杀与进度结算奖励，不会白打。</li>' +
+        '<li>战斗界面右上角「⏩」按钮可切换 1× / 2× 速度；联机 PVE 由房主控制加速，联机 PVP 不可加速。</li>' +
         '</ul>'
     },
     {
@@ -2221,9 +2257,10 @@
 
     // 退出按钮
     $('btnExitBattle').addEventListener('click', function (e) { e.preventDefault(); onExitBattle(); });
-    // 技能按钮
+    // 技能 / 倍速按钮
     $('btnSkill').addEventListener('pointerdown', function (e) { e.preventDefault(); queueSkill(1); });
     $('btnSkill2').addEventListener('pointerdown', function (e) { e.preventDefault(); queueSkill(2); });
+    $('btnSpeed').addEventListener('click', function (e) { e.preventDefault(); toggleBattleSpeed(); });
     bindJoystick();
 
     // 键盘
@@ -2249,7 +2286,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.2.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.3.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();

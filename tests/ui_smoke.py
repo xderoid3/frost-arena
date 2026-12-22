@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """雪境乱斗 v2.1 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：新手教程 / 主页 / 重生金币倍率 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
+覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
 import re, sys, time
 from playwright.sync_api import sync_playwright
@@ -42,7 +42,7 @@ with sync_playwright() as p:
     print("== 新手教程（首次进入自动弹出）/ 对话框指令已移除 ==")
     check(page.locator("#modalRoot").is_visible() and "新手教程" in page.locator("#modalCard").inner_text(), "首次进入自动弹出新手教程")
     check(page.locator("#tutStepLabel").inner_text() == "第 1 / 6 步", "教程从第 1 / 6 步开始")
-    check("摇杆" in page.locator("#modalCard").inner_text() and "退出并结算" in page.locator("#modalCard").inner_text(), "教程第 1 步：操作与结算说明")
+    check("摇杆" in page.locator("#modalCard").inner_text() and "退出并结算" in page.locator("#modalCard").inner_text() and "2×" in page.locator("#modalCard").inner_text(), "教程第 1 步：操作 / 结算 / 2 倍速说明")
     check(page.locator("#tutPrev").is_disabled(), "第 1 步「上一步」禁用")
     check(page.locator("#consoleInput").count() == 0 and page.locator("#consoleLog").count() == 0 and page.locator("#consoleForm").count() == 0, "对话框输入/日志/表单已移除")
     check(page.locator("#chipMats").count() == 0 and page.locator("#chipSlash").count() == 0, "材料与 \\数资源入口已移除")
@@ -67,7 +67,7 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.2.0", "页脚版本 v2.2.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.3.0", "页脚版本 v2.3.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 4, "首页角色卡 = 4（弓箭手/剑士/前锋/雪人）")
@@ -179,6 +179,16 @@ with sync_playwright() as p:
     check("单机 PVE" in page.locator("#battleTitle").inner_text() and "无尽" in page.locator("#battleTitle").inner_text(), "战斗标题：单机 PVE · 无尽·高局")
     check("无尽" in page.locator("#battleSub").inner_text(), "HUD 副标题标注无尽模式：" + page.locator("#battleSub").inner_text())
     check(page.locator("#teamStrip .team-pill").count() == 6, "战场队伍条显示 6 名阵容角色（含重复弓箭手/剑士）")
+    check(page.locator("#btnSpeed").is_visible() and page.locator("#btnSpeed").inner_text() == "⏩ 1×", "战斗界面显示 2 倍速开关，默认 1×")
+    page.click("#btnSpeed"); page.wait_for_timeout(220)
+    check(page.locator("#btnSpeed").inner_text() == "⏩ 2×" and "on" in page.locator("#btnSpeed").get_attribute("class"), "点击开关切换到 2 倍速并高亮")
+    check("已开启 2 倍速" in page.locator("#battleToast").inner_text(), "2 倍速开启提示显示")
+    speed_saved = page.evaluate("() => { const k='frost_arena_save_v1'; return JSON.parse(localStorage.getItem(k)||'{}').speed2x; }")
+    check(speed_saved is True, "2 倍速开关状态写入存档")
+    page.click("#btnSpeed"); page.wait_for_timeout(220)
+    check(page.locator("#btnSpeed").inner_text() == "⏩ 1×" and "1 倍速" in page.locator("#battleToast").inner_text(), "再次点击切回 1 倍速")
+    page.click("#btnSpeed"); page.wait_for_timeout(220)
+    check(page.locator("#btnSpeed").inner_text() == "⏩ 2×", "重新开启 2 倍速进行实战验证")
     check(page.locator("#btnSkill2").is_visible(), "雪人战斗界面显示第二技能按钮")
     check(page.locator("#skillBtnName").inner_text() == "雪球狂砸" and page.locator("#skillBtnName2").inner_text() == "极寒暴雪", "双技能按钮名称正确")
     page.dispatch_event("#btnSkill", "pointerdown"); page.wait_for_timeout(350)
@@ -242,7 +252,10 @@ with sync_playwright() as p:
     both = wait_for(page, lambda pg: in_battle(pg), timeout=12000) and wait_for(page2, lambda pg: in_battle(pg), timeout=12000)
     check(both, "双方进入 PVP 战斗")
     check("公共中继 PVP" in page.locator("#battleTitle").inner_text(), "PVP 战斗标题标注公共中继")
-    page.wait_for_timeout(1300)
+    check(page.locator("#btnSpeed").inner_text() == "⏩ 1×" and "locked" in page.locator("#btnSpeed").get_attribute("class"), "联机 PVP 倍速按钮锁定为 1×")
+    page.click("#btnSpeed"); page.wait_for_timeout(180)
+    check(page.locator("#btnSpeed").inner_text() == "⏩ 1×" and "不支持加速" in page.locator("#toastRoot").inner_text(), "联机 PVP 点击 2 倍速被拦截并提示")
+    page.wait_for_timeout(1100)
     check(":" in page.locator("#battleScore").inner_text(), "PVP 比分 HUD 显示：" + page.locator("#battleScore").inner_text())
     page2.click("#btnExitBattle"); page.wait_for_timeout(250)
     page2.click("#confirmOkBtn")
@@ -282,6 +295,15 @@ with sync_playwright() as p:
     pills = page.locator("#teamStrip .team-pill").count()
     check(pills == 8, f"房主端同步双方阵容（6+2=8 人，含访客重复弓箭手），实际 {pills}")
     check("金币 +" in page.locator("#battleScore").inner_text() and "×0.2" in page.locator("#battleScore").inner_text(), "联机 PVE HUD 标注 ×0.2：" + page.locator("#battleScore").inner_text())
+    check(page.locator("#btnSpeed").inner_text() == "⏩ 2×", "房主沿用已开启的 2 倍速（存档持久化）")
+    guest_sync = wait_for(page2, lambda pg: pg.locator("#btnSpeed").inner_text() == "⏩ 2×", timeout=4000)
+    check(guest_sync and "locked" in page2.locator("#btnSpeed").get_attribute("class"), "访客端同步显示房主的 ⏩ 2×（锁定不可切）")
+    page2.click("#btnSpeed"); page2.wait_for_timeout(200)
+    check(page2.locator("#btnSpeed").inner_text() == "⏩ 2×" and "房主控制加速" in page2.locator("#toastRoot").inner_text(), "访客点击倍速提示由房主控制")
+    page.click("#btnSpeed"); page.wait_for_timeout(220)
+    host_back = page.locator("#btnSpeed").inner_text() == "⏩ 1×"
+    guest_back = wait_for(page2, lambda pg: pg.locator("#btnSpeed").inner_text() == "⏩ 1×", timeout=4000)
+    check(host_back and guest_back, "房主切回 1× 后访客端同步回到 1×")
     page2.click("#btnExitBattle"); page2.wait_for_timeout(220)
     if page2.locator("#confirmOkBtn").count():
         page2.click("#confirmOkBtn")
