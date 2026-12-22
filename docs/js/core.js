@@ -53,10 +53,19 @@
       desc: '125 金币 + 装甲×1 解锁 · 重装双技能：旋劈 + 护盾。',
       skillDesc: '旋转劈砍周围所有敌人，造成 40 点伤害并击退（半径 118）。',
       skill2Desc: '展开护盾持续 5 秒，期间受到的伤害降低 75%。'
+    },
+    lava: {
+      id: 'lava', name: '熔岩弓箭手', title: '熔火游侠', role: '远程', free: false,
+      color: '#ff7a3c', accent: '#8f2c12', hp: 90, speed: 192, atk: 17, atkCd: 0.48, range: 315,
+      skillName: '熔岩箭雨', skillCd: 10,
+      skill2Name: '熔岩爆裂', skill2Cd: 13,
+      desc: '150 金币解锁 · 火焰双技能远程：熔岩箭雨 + 熔岩爆裂。',
+      skillDesc: '向最近敌人位置召唤熔岩火雨（半径 105，持续 4.5 秒），每 0.55 秒灼烧范围内敌人一次。',
+      skill2Desc: '射出熔岩巨弹，命中或飞行结束时爆炸（半径 100），造成 48 点范围伤害并击退敌人。'
     }
   };
-  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor'];
-  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor'];
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava'];
+  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava'];
 
   /* ---------- 装备 ---------- */
   var RARITIES = {
@@ -526,7 +535,9 @@
       x: sx, y: sy, vx: Math.cos(angle) * spd, vy: Math.sin(angle) * spd,
       dmg: opts.dmg, life: opts.life || 1.1, r: r,
       slow: opts.slow || 0, slowTime: opts.slowTime || 0, stun: opts.stun || 0,
-      radius: opts.hitRadius || r
+      radius: opts.hitRadius || r,
+      explodeRadius: opts.explodeRadius || 0, knock: opts.knock || 0,
+      explodeDmg: opts.explodeDmg != null ? opts.explodeDmg : opts.dmg
     });
   };
 
@@ -550,6 +561,10 @@
     } else if (p.charId === 'snowman') {
       this._spawnProjectile(p, ang, { kind: 'snowball', speed: 375, dmg: p.atk, life: 1.3, radius: 9, slow: 0.35, slowTime: 1.6 });
       this.events.push({ type: 'shoot', x: p.x, y: p.y, angle: ang, kind: 'snowball' });
+    } else if (p.charId === 'lava') {
+      // 熔岩弓箭手普攻：灼热火焰箭
+      this._spawnProjectile(p, ang, { kind: 'firearrow', speed: 560, dmg: p.atk, life: 1.05, radius: 6 });
+      this.events.push({ type: 'shoot', x: p.x, y: p.y, angle: ang, kind: 'firearrow' });
     } else if (p.charId === 'swordsman') {
       var half = 1.15;
       this.events.push({ type: 'slash', x: p.x, y: p.y, angle: ang, range: p.range + 8, arc: half * 2, kind: 'sword' });
@@ -643,6 +658,18 @@
         }
       }
       this.events.push({ type: 'aoe', x: p.x, y: p.y, radius: spinRadius, kind: 'spin' });
+    } else if (p.charId === 'lava') {
+      // 熔岩箭雨：在目标位置召唤持续 4.5 秒的熔岩火雨（每 0.55 秒灼烧一次）
+      var lavaR = 105, lavaDur = 4.5;
+      var tx = p.x + Math.cos(ang) * 150, ty = p.y + Math.sin(ang) * 150;
+      if (target) { tx = target.x; ty = target.y; }
+      tx = clamp(tx, 30, WORLD.w - 30); ty = clamp(ty, 30, WORLD.h - 30);
+      this.hazards.push({
+        id: 'h' + (this.nextId++), kind: 'lava', ownerId: p.id, team: p.team,
+        x: tx, y: ty, r: lavaR, timer: lavaDur, total: lavaDur,
+        tickTimer: 0.25, tickEvery: 0.55, dmg: p.atk * (18 / 17)
+      });
+      this.events.push({ type: 'aoe', x: Math.round(tx), y: Math.round(ty), radius: lavaR, kind: 'lavaRain' });
     }
   };
 
@@ -679,6 +706,17 @@
     if (!c || !c.skill2Name) return;
     var target = near ? near.target : null;
     var ang = target ? Math.atan2(target.y - p.y, target.x - p.x) : p.facing;
+    if (p.charId === 'lava') {
+      p.skill2Timer = c.skill2Cd * p.cdMul;
+      p.facing = ang;
+      this.events.push({ type: 'skill', x: p.x, y: p.y, charId: 'lava', name: c.skill2Name, angle: ang });
+      this._spawnProjectile(p, ang, {
+        kind: 'lavaorb', speed: 430, dmg: p.atk * (48 / 17), life: 1.25, radius: 11,
+        explodeRadius: 100, knock: 22
+      });
+      this.events.push({ type: 'shoot', x: p.x, y: p.y, angle: ang, kind: 'lavaorb' });
+      return;
+    }
     if (p.charId === 'armor') {
       p.skill2Timer = c.skill2Cd * p.cdMul;
       p.shieldTimer = 5.0;
@@ -736,6 +774,9 @@
         } else if (p.charId === 'armor') {
           if (p.skill2Timer <= 0 && (p.hp < p.maxHp * 0.85 || d < 165)) p.skill2Queued = true;
           if (p.skillTimer <= 0 && d < 165) p.skillQueued = true;
+        } else if (p.charId === 'lava') {
+          if (p.skill2Timer <= 0 && d < 360) p.skill2Queued = true;
+          if (p.skillTimer <= 0 && d < 360) p.skillQueued = true;
         } else if (p.skillTimer <= 0) {
           if (d < c.range + 46) p.skillQueued = true;
         }
@@ -991,10 +1032,30 @@
     for (var i = this.hazards.length - 1; i >= 0; i--) {
       var h = this.hazards[i];
       h.timer -= dt;
+      if (h.kind === 'lava') {
+        h.tickTimer = (h.tickTimer == null ? 0.25 : h.tickTimer) - dt;
+        if (h.tickTimer <= 0) {
+          h.tickTimer += h.tickEvery || 0.55;
+          var lavaOwner = this.getPlayer(h.ownerId);
+          var lavaTargets = this.mode === 'pvp' ? this.players : this.enemies;
+          for (var j = 0; j < lavaTargets.length; j++) {
+            var lt = lavaTargets[j];
+            if (lt === lavaOwner || !lt.alive || lt.left) continue;
+            if (this.mode === 'pvp' && lt.team === h.team) continue;
+            if (dist(h.x, h.y, lt.x, lt.y) <= h.r + lt.r * 0.4) {
+              this._dealDamage(lt, h.dmg, lavaOwner || null);
+              if (this.status !== 'running') { this.hazards.splice(i, 1); return; }
+            }
+          }
+          this.events.push({ type: 'aoe', x: Math.round(h.x), y: Math.round(h.y), radius: h.r * 0.86, kind: 'lavaTick' });
+        }
+        if (h.timer <= 0) this.hazards.splice(i, 1);
+        continue;
+      }
       if (h.timer <= 0) {
         if (h.kind === 'slam') {
-          for (var j = 0; j < this.players.length; j++) {
-            var p = this.players[j];
+          for (var k = 0; k < this.players.length; k++) {
+            var p = this.players[k];
             if (!p.alive || p.left) continue;
             if (dist(h.x, h.y, p.x, p.y) <= h.r + p.r * 0.4) {
               this._dealDamage(p, h.dmg, null);
@@ -1009,13 +1070,39 @@
     }
   };
 
+  FrostSim.prototype._explodeProjectile = function (pr, owner) {
+    var er = pr.explodeRadius || 0, dmg = pr.explodeDmg != null ? pr.explodeDmg : pr.dmg;
+    var targets = this.mode === 'pvp' ? this.players : this.enemies;
+    for (var i = 0; i < targets.length; i++) {
+      var t = targets[i];
+      if (t === owner || !t.alive || t.left) continue;
+      if (this.mode === 'pvp' && (t.team === pr.team || (owner && t.team === owner.team))) continue;
+      if (dist(pr.x, pr.y, t.x, t.y) <= er + t.r * 0.4) {
+        this._dealDamage(t, dmg, owner);
+        if (this.status !== 'running') return;
+        if (t.alive && pr.knock > 0) {
+          var a = Math.atan2(t.y - pr.y, t.x - pr.x);
+          t.x = clamp(t.x + Math.cos(a) * pr.knock, t.r, WORLD.w - t.r);
+          t.y = clamp(t.y + Math.sin(a) * pr.knock, t.r, WORLD.h - t.r);
+        }
+      }
+    }
+    this.events.push({ type: 'aoe', x: Math.round(pr.x), y: Math.round(pr.y), radius: er, kind: 'lavaBurst' });
+  };
+
   FrostSim.prototype._updateProjectiles = function (dt) {
     for (var i = this.projectiles.length - 1; i >= 0; i--) {
       var pr = this.projectiles[i];
       pr.life -= dt;
       pr.x += pr.vx * dt; pr.y += pr.vy * dt;
       if (pr.life <= 0 || pr.x < -20 || pr.x > WORLD.w + 20 || pr.y < -20 || pr.y > WORLD.h + 20) {
-        this.projectiles.splice(i, 1); continue;
+        var expiredInside = pr.life <= 0 && pr.x >= -20 && pr.x <= WORLD.w + 20 && pr.y >= -20 && pr.y <= WORLD.h + 20;
+        this.projectiles.splice(i, 1);
+        if (expiredInside && pr.explodeRadius > 0) {
+          this._explodeProjectile(pr, this.getPlayer(pr.ownerId));
+          if (this.status !== 'running') return;
+        }
+        continue;
       }
       var hit = null;
       if (pr.team === 99 || pr.team === 98) {
@@ -1040,6 +1127,13 @@
       }
       if (hit) {
         var owner = this.getPlayer(pr.ownerId);
+        if (pr.explodeRadius > 0) {
+          this._explodeProjectile(pr, owner);
+          this.events.push({ type: 'impact', x: Math.round(pr.x), y: Math.round(pr.y), kind: pr.kind });
+          this.projectiles.splice(i, 1);
+          if (this.status !== 'running') return;
+          continue;
+        }
         this._dealDamage(hit, pr.dmg, owner);
         if (hit.alive && pr.slow > 0 && hit.kind !== 'player') {
           hit.slowTimer = Math.max(hit.slowTimer, pr.slowTime);

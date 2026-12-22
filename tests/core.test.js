@@ -22,8 +22,8 @@ function runSim(sim, maxT, step, onTick) {
 }
 
 console.log('== 角色与配置 ==');
-test('角色表：免费 弓箭手/剑士/前锋，雪人 100 金币，盔甲 125 金币+装甲×1', () => {
-  assert.deepStrictEqual(Core.CHAR_ORDER, ['archer', 'swordsman', 'vanguard', 'snowman', 'armor']);
+test('角色表：免费 弓箭手/剑士/前锋，雪人/盔甲/熔岩弓箭手为解锁角色', () => {
+  assert.deepStrictEqual(Core.CHAR_ORDER, ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava']);
   assert.strictEqual(Core.CHARACTERS.archer.name, '弓箭手');
   assert.strictEqual(Core.CHARACTERS.swordsman.name, '剑士');
   assert.strictEqual(Core.CHARACTERS.vanguard.name, '前锋');
@@ -35,6 +35,12 @@ test('角色表：免费 弓箭手/剑士/前锋，雪人 100 金币，盔甲 12
   assert.strictEqual(Core.CHARACTERS.armor.skillName, '旋劈');
   assert.strictEqual(Core.CHARACTERS.armor.skill2Name, '护盾');
   assert.ok(Core.CHARACTERS.armor.skillCd > 0 && Core.CHARACTERS.armor.skill2Cd > 0);
+  assert.strictEqual(Core.CHARACTERS.lava.name, '熔岩弓箭手');
+  assert.strictEqual(Core.CHARACTERS.lava.free, false);
+  assert.strictEqual(Core.CHARACTERS.lava.role, '远程');
+  assert.strictEqual(Core.CHARACTERS.lava.skillName, '熔岩箭雨');
+  assert.strictEqual(Core.CHARACTERS.lava.skill2Name, '熔岩爆裂');
+  assert.ok(Core.CHARACTERS.lava.range >= 280 && Core.CHARACTERS.lava.skillCd > 0 && Core.CHARACTERS.lava.skill2Cd > 0);
 });
 test('小局 = 5 波 × 2 = 10 小兵、无 BOSS', () => {
   const c = Core.sanitizePveConfig({ id: 'small' });
@@ -329,6 +335,83 @@ test('盔甲技能2「护盾」：持续 5 秒、减伤 75%、独立冷却，5 �
   const hp1 = p.hp;
   sim._dealDamage(p, 100, null);
   assert.strictEqual(hp1 - p.hp, 100, '护盾结束后恢复全额伤害');
+});
+console.log('== v2.6 新角色：熔岩弓箭手 ==');
+test('熔岩弓箭手普攻：远程发射火焰箭，伤害与攻速正常', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 43, charId: 'lava' });
+  const p = sim.players[0], enemy = sim.enemies[0];
+  assert.strictEqual(p.charId, 'lava');
+  assert.strictEqual(p.range, Core.CHARACTERS.lava.range);
+  enemy.x = p.x + 100; enemy.y = p.y;
+  p.atkTimer = 0;
+  sim._doBasicAttack(p, enemy);
+  const pr = sim.projectiles[sim.projectiles.length - 1];
+  assert.strictEqual(pr.kind, 'firearrow');
+  assert.strictEqual(pr.dmg, p.atk);
+  assert.ok(pr.vx > 200, '应朝目标方向远程射出');
+  assert.ok(sim.drainEvents().some(e => e.type === 'shoot' && e.kind === 'firearrow'));
+});
+test('熔岩弓箭手技能1「熔岩箭雨」：持续 4.5 秒熔岩区域、8 次灼烧、独立冷却', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 44, charId: 'lava' });
+  const p = sim.players[0], enemy = sim.enemies[0];
+  p.hp = 100000; p.maxHp = 100000; p.atkTimer = 999; p.range = 0;
+  enemy.x = p.x + 120; enemy.y = p.y; enemy.hp = 1000; enemy.maxHp = 1000;
+  enemy.speed = 0; enemy.atk = 0; enemy.spawnT = 1;
+  sim.setInput('local', { mx: 0, my: 0, skill: true });
+  sim.update(1 / 30);
+  const evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.charId === 'lava' && e.name === '熔岩箭雨'), '应释放熔岩箭雨');
+  assert.ok(evs.some(e => e.type === 'aoe' && e.kind === 'lavaRain' && e.radius === 105), '应有熔岩箭雨范围特效');
+  assert.strictEqual(sim.hazards.length, 1);
+  const h = sim.hazards[0];
+  assert.strictEqual(h.kind, 'lava');
+  assert.strictEqual(h.r, 105);
+  assert.ok(h.timer > 4.4 && h.total === 4.5, '熔岩区域应持续约 4.5 秒');
+  assert.ok(Math.hypot(h.x - enemy.x, h.y - enemy.y) < 1, '应落在最近敌人位置');
+  assert.ok(p.skillTimer > 8, '技能1应进入约 10 秒冷却');
+  assert.strictEqual(p.skill2Timer, 0, '技能1不应占用技能2冷却');
+  let ticks = 0, extraEvs = [];
+  for (let i = 0; i < 150; i++) {
+    sim.update(1 / 30);
+    extraEvs = extraEvs.concat(sim.drainEvents());
+  }
+  ticks = extraEvs.filter(e => e.type === 'aoe' && e.kind === 'lavaTick').length;
+  assert.strictEqual(ticks, 8, '4.5 秒应触发 8 次灼烧，实际 ' + ticks);
+  assert.strictEqual(1000 - enemy.hp, 144, '每次灼烧 18，8 次共 144，实际 ' + (1000 - enemy.hp));
+  assert.strictEqual(sim.hazards.filter(x => x.kind === 'lava').length, 0, '4.5 秒后熔岩区域应消失');
+});
+test('熔岩弓箭手技能2「熔岩爆裂」：熔岩巨弹命中爆炸、范围伤害与击退、独立冷却', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 45, charId: 'lava' });
+  const p = sim.players[0], e1 = sim.enemies[0];
+  p.hp = 100000; p.maxHp = 100000; p.atkTimer = 999; p.range = 0;
+  e1.x = p.x + 200; e1.y = p.y; e1.hp = 500; e1.maxHp = 500; e1.speed = 0; e1.atk = 0; e1.spawnT = 1;
+  function dummy(id, x, y) {
+    return { id, kind: 'minion', variant: 0, x, y, r: 17, hp: 500, maxHp: 500, alive: true, speed: 0,
+      atk: 0, atkCd: 1, atkTimer: 99, facing: 0, vx: 0, vy: 0, slowTimer: 0, slowMul: 0, stunTimer: 0,
+      hitFlash: 0, spawnT: 1, team: 99 };
+  }
+  const e2 = dummy('e2', p.x + 200, p.y + 55);
+  const e3 = dummy('e3', p.x + 200, p.y + 145);
+  sim.enemies.push(e2, e3);
+  sim.setInput('local', { mx: 0, my: 0, skill2: true });
+  sim.update(1 / 30);
+  let evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.charId === 'lava' && e.name === '熔岩爆裂'), '应释放熔岩爆裂');
+  assert.ok(evs.some(e => e.type === 'shoot' && e.kind === 'lavaorb'), '应发射熔岩巨弹');
+  const orb = sim.projectiles.find(x => x.kind === 'lavaorb');
+  assert.ok(orb && orb.explodeRadius === 100 && orb.knock === 22, '巨弹应带半径 100 爆炸与击退');
+  assert.ok(p.skill2Timer > 11, '技能2应进入约 13 秒冷却');
+  assert.strictEqual(p.skillTimer, 0, '技能2不应占用技能1冷却');
+  for (let i = 0; i < 60; i++) {
+    sim.update(1 / 30);
+    evs = evs.concat(sim.drainEvents());
+    if (evs.some(e => e.type === 'aoe' && e.kind === 'lavaBurst')) break;
+  }
+  assert.ok(evs.some(e => e.type === 'aoe' && e.kind === 'lavaBurst' && e.radius === 100), '命中应产生熔岩爆炸');
+  assert.strictEqual(500 - e1.hp, 48, '中心目标应受到 48 点爆炸伤害');
+  assert.strictEqual(500 - e2.hp, 48, '范围内第二个目标也应受到 48 点伤害');
+  assert.strictEqual(e3.hp, 500, '范围外目标不应受伤');
+  assert.ok(Math.hypot(e1.x - (p.x + 200), e1.y - p.y) > 15, '爆炸应将目标击退');
 });
 test('阵容：5 名角色同时出战且出生位置不重叠', () => {
   const players = [

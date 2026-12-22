@@ -10,7 +10,7 @@
   var SAVE_KEY = 'frost_arena_save_v1';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
   var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
-  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor'];
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava'];
   function totalMaterials(profile) {
     var t = 0, m = (profile && profile.materials) || {};
     for (var k in m) if (Object.prototype.hasOwnProperty.call(m, k)) t += (Number(m[k]) || 0);
@@ -30,7 +30,7 @@
       return {
         id: id, name: c.name, archetype: id, builtin: true,
         unlocked: (profile.unlocked || []).indexOf(id) >= 0,
-        cost: id === 'snowman' ? { gold: 100, materials: {} } : (id === 'armor' ? { gold: 125, materials: { '装甲': 1 } } : null)
+        cost: id === 'snowman' ? { gold: 100, materials: {} } : (id === 'armor' ? { gold: 125, materials: { '装甲': 1 } } : (id === 'lava' ? { gold: 150, materials: {} } : null))
       };
     });
     (profile.customChars || []).forEach(function (cc) {
@@ -492,7 +492,7 @@
       var inLine = lineCount > 0;
       var actionHtml;
       if (locked) {
-        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : (r.id === 'armor' ? '125 金币 + 装甲×1 解锁' : '解锁角色')) + '</button></div>';
+        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : (r.id === 'armor' ? '125 金币 + 装甲×1 解锁' : (r.id === 'lava' ? '150 金币解锁' : '解锁角色'))) + '</button></div>';
       } else {
         actionHtml = '<div class="char-action"><div class="char-action-row"><span class="char-lineup-tag">' + (isMain ? ('⭐ 主战' + (lineCount > 1 ? ' ×' + lineCount : '')) : (inLine ? '✅ 已上阵 ×' + lineCount : '未上阵')) + '</span>' +
           '<button class="btn btn-small btn-ice char-lineup-btn" data-lineup="' + esc(r.id) + '" type="button" title="再上阵一名（可重复，直到阵容上限）">上阵 +1</button></div></div>';
@@ -735,7 +735,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.5.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.6.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -773,6 +773,7 @@
       else if (ev.type === 'drop') { battleToast('✨ 掉落装备：' + (ev.equip && ev.equip.name || '装备') + (online ? '（结算时 20% 保留）' : ''), 'gold', 2300); SFX('coin'); }
       else if (ev.type === 'materialDrop') { battleToast('🧩 材料掉落：' + (ev.material || '装甲') + ' ×' + (ev.amount || 1), 'gold', 2300); SFX('coin'); }
       else if (ev.type === 'shield') { battleToast('🛡 护盾展开 · 5 秒内减伤 75%', '', 1500); SFX('skill'); }
+      else if (ev.type === 'skill' && ev.charId === 'lava') { battleToast('🔥 ' + (ev.name || '熔岩技能') + '！', '', 1400); SFX('skill'); }
       else if (ev.type === 'pvpKill') {
         if (ev.killer === b.myId) { battleToast('你击败了对手！', 'gold', 1300); SFX('coin'); }
         else if (ev.victim === b.myId) { battleToast('你被击败了，即将复活…', 'warn', 1500); SFX('hit'); }
@@ -2074,11 +2075,13 @@
       title: '角色与双技能',
       html: '<ul>' +
         '<li>免费角色：弓箭手（远程）、剑士（均衡）、前锋（近战突击）。</li>' +
-        '<li>雪人：100 金币解锁；盔甲：125 金币 + 装甲×1 解锁（装甲由 BOSS 25% 掉落）。</li>' +
+        '<li>雪人：100 金币解锁；盔甲：125 金币 + 装甲×1 解锁（装甲由 BOSS 25% 掉落）；熔岩弓箭手：150 金币解锁。</li>' +
         '<li><b>雪人技能 1「雪球狂砸」</b>：持续 5 秒，每秒 2 发共 10 发雪球，自动砸向周围敌人。</li>' +
         '<li><b>雪人技能 2「极寒暴雪」</b>：召唤暴雪，持续伤害并减速冻结范围内的敌人。</li>' +
         '<li><b>盔甲技能 1「旋劈」</b>：360° 旋转劈砍周围所有敌人并击退（半径 118）。</li>' +
         '<li><b>盔甲技能 2「护盾」</b>：展开护盾持续 5 秒，期间受到的伤害降低 75%。</li>' +
+        '<li><b>熔岩弓箭手技能 1「熔岩箭雨」</b>：在目标位置降下半径 105 的熔岩火雨，持续 4.5 秒，每 0.55 秒灼烧一次。</li>' +
+        '<li><b>熔岩弓箭手技能 2「熔岩爆裂」</b>：射出熔岩巨弹，命中或飞行结束时爆炸（半径 100），造成 48 点范围伤害并击退。</li>' +
         '</ul>'
     },
     {
@@ -2371,7 +2374,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.5.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.6.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();

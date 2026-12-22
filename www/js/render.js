@@ -183,6 +183,67 @@
       var sb = ctx.createRadialGradient(r * 0.82, r * 0.46, 1, r * 0.9, r * 0.54, r * 0.38);
       sb.addColorStop(0, '#ffffff'); sb.addColorStop(0.7, '#dff3ff'); sb.addColorStop(1, 'rgba(130,205,250,0.15)');
       ctx.fillStyle = sb; ctx.beginPath(); ctx.arc(r * 0.9, r * 0.54, r * 0.3, 0, Math.PI * 2); ctx.fill();
+    } else if (charId === 'lava') {
+      // 熔岩弓箭手：暗红游侠兜帽 + 流动熔岩裂纹 + 余烬长弓
+      var gLava = ctx.createRadialGradient(-r * 0.2, -r * 0.28, r * 0.1, 0, 0, r * 1.08);
+      gLava.addColorStop(0, '#5a2418'); gLava.addColorStop(0.55, '#31150f'); gLava.addColorStop(1, '#150b09');
+      // 身后火焰披风
+      var cloakWave = Math.sin(t * 7 + phase) * r * 0.1;
+      var cg = ctx.createLinearGradient(-r * 1.15, 0, -r * 0.2, 0);
+      cg.addColorStop(0, 'rgba(255,105,36,0.92)'); cg.addColorStop(0.55, 'rgba(196,48,20,0.9)'); cg.addColorStop(1, 'rgba(88,22,14,0.92)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.35, -r * 0.62);
+      ctx.quadraticCurveTo(-r * 1.18, -r * 0.36 + cloakWave, -r * 1.32, r * 0.05);
+      ctx.quadraticCurveTo(-r * 0.92, r * 0.18 - cloakWave, -r * 0.98, r * 0.58);
+      ctx.quadraticCurveTo(-r * 0.6, r * 0.44 + cloakWave * 0.4, -r * 0.32, r * 0.62);
+      ctx.closePath(); ctx.fill();
+      // 暗红兜帽与身体
+      ctx.fillStyle = gLava; ctx.strokeStyle = '#ff7a3c'; ctx.lineWidth = Math.max(1.5, r * 0.075);
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // 兜帽阴影
+      ctx.fillStyle = '#1a0c0a';
+      ctx.beginPath(); ctx.arc(r * 0.18, 0, r * 0.6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,132,58,0.55)'; ctx.lineWidth = r * 0.05;
+      ctx.beginPath(); ctx.arc(r * 0.18, 0, r * 0.6, -1.1, 1.1); ctx.stroke();
+      // 发光熔岩眼
+      var eyeGlow = 0.75 + 0.25 * Math.sin(t * 9 + phase);
+      ctx.fillStyle = 'rgba(255,214,92,' + eyeGlow + ')';
+      ctx.shadowColor = '#ff8a3a'; ctx.shadowBlur = r * 0.35;
+      ctx.beginPath(); ctx.arc(r * 0.44, -r * 0.18, r * 0.095, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(r * 0.44, r * 0.18, r * 0.095, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      // 身体熔岩裂纹
+      ctx.strokeStyle = 'rgba(255,170,72,0.95)'; ctx.lineWidth = Math.max(1.4, r * 0.065); ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.55, -r * 0.34); ctx.lineTo(-r * 0.2, -r * 0.08); ctx.lineTo(-r * 0.36, r * 0.16); ctx.lineTo(-r * 0.02, r * 0.42);
+      ctx.moveTo(-r * 0.2, -r * 0.08); ctx.lineTo(r * 0.08, -r * 0.3);
+      ctx.moveTo(-r * 0.52, r * 0.38); ctx.lineTo(-r * 0.24, r * 0.28);
+      ctx.stroke();
+      // 头顶熔火冠羽
+      ctx.fillStyle = '#ffb347';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.18, -r * 0.68);
+      ctx.quadraticCurveTo(-r * 0.72, -r * 1.28 + Math.sin(t * 8 + phase) * r * 0.08, -r * 0.36, -r * 0.54);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffe27a';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.08, -r * 0.72);
+      ctx.quadraticCurveTo(-r * 0.42, -r * 1.46 + Math.sin(t * 9 + phase) * r * 0.1, -r * 0.22, -r * 0.56);
+      ctx.closePath(); ctx.fill();
+      // 余烬长弓
+      ctx.save();
+      ctx.translate(r * 0.56, 0);
+      ctx.strokeStyle = '#ff9c4a'; ctx.lineWidth = Math.max(2, r * 0.11); ctx.lineCap = 'round';
+      ctx.shadowColor = '#ff6b2c'; ctx.shadowBlur = r * 0.22;
+      ctx.beginPath(); ctx.arc(-r * 0.12, 0, r * 0.86, -1.08, 1.08); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,228,150,0.85)'; ctx.lineWidth = Math.max(1, r * 0.035);
+      ctx.beginPath(); ctx.moveTo(r * 0.27, -r * 0.76); ctx.lineTo(r * 0.38, 0); ctx.lineTo(r * 0.27, r * 0.76); ctx.stroke();
+      // 弓上火晶
+      ctx.fillStyle = '#fff1a8';
+      ctx.beginPath(); ctx.arc(-r * 0.12, -r * 0.86, r * 0.11, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
     } else if (charId === 'armor') {
       // 盔甲：寒铁重装，双肩巨甲 + 面甲盔 + 双刃战斧
       var gArm = ctx.createRadialGradient(-r * 0.25, -r * 0.3, r * 0.1, 0, 0, r * 1.06);
@@ -478,8 +539,10 @@
         this.shake = Math.max(this.shake, Math.min(4, 1 + ev.amount * 0.05));
         break;
       case 'impact':
-        this.rings.push({ x: ev.x, y: ev.y, r0: 4, r1: 24, life: 0.22, maxLife: 0.22, color: ev.kind === 'snowball' ? '#bfefff' : '#ffe2a0', width: 2.5 });
-        this._burst(ev.x, ev.y, 5, ev.kind === 'snowball' ? ['#ffffff', '#9fdcff'] : ['#ffe0a0', '#ffffff'], 90, 3, 0);
+        var isFrost = ev.kind === 'snowball' || ev.kind === 'shard';
+        var isFire = ev.kind === 'firearrow' || ev.kind === 'lavaorb';
+        this.rings.push({ x: ev.x, y: ev.y, r0: 4, r1: isFire ? 30 : 24, life: 0.22, maxLife: 0.22, color: isFrost ? '#bfefff' : (isFire ? '#ff9d4d' : '#ffe2a0'), width: 2.5 });
+        this._burst(ev.x, ev.y, isFire ? 7 : 5, isFrost ? ['#ffffff', '#9fdcff'] : (isFire ? ['#ffe36b', '#ff8b3a', '#ff552e'] : ['#ffe0a0', '#ffffff']), isFire ? 115 : 90, 3, 0);
         break;
       case 'death':
         if (ev.kind === 'boss') {
@@ -518,17 +581,29 @@
         this.slashes.push({ x: ev.x, y: ev.y, angle: ev.angle || 0, range: ev.range || 80, arc: ev.arc || 2, life: 0.22, maxLife: 0.22, kind: ev.kind || 'sword' });
         break;
       case 'aoe':
-        this.aoes.push({ x: ev.x, y: ev.y, radius: ev.radius || 100, kind: ev.kind || 'whirl', life: 0.5, maxLife: 0.5 });
-        this.shake = Math.max(this.shake, ev.kind === 'slam' ? 8 : (ev.kind === 'spin' ? 5 : 3));
+        var aoeLife = ev.kind === 'lavaTick' ? 0.32 : (ev.kind === 'lavaRain' ? 0.55 : 0.5);
+        this.aoes.push({ x: ev.x, y: ev.y, radius: ev.radius || 100, kind: ev.kind || 'whirl', life: aoeLife, maxLife: aoeLife });
+        this.shake = Math.max(this.shake, ev.kind === 'slam' ? 8 : ((ev.kind === 'lavaBurst' || ev.kind === 'lavaRain') ? 6 : (ev.kind === 'spin' ? 5 : 3)));
         if (ev.kind === 'blizzard') this._burst(ev.x, ev.y, 22, ['#ffffff', '#bfeeff', '#8fdcff'], 260, 4.5, 0);
         if (ev.kind === 'spin') this._burst(ev.x, ev.y, 16, ['#eef8ff', '#b7d8ee', '#9fe8ff'], 230, 4.5, 0);
+        if (ev.kind === 'lavaBurst') {
+          this._burst(ev.x, ev.y, 30, ['#ffe36b', '#ff8b3a', '#ff4f2e', '#7a1f12'], 300, 5.5, 30);
+          this.rings.push({ x: ev.x, y: ev.y, r0: 12, r1: (ev.radius || 100) * 1.12, life: 0.36, maxLife: 0.36, color: '#ff9d4d', width: 5 });
+        }
+        if (ev.kind === 'lavaRain') {
+          this._burst(ev.x, ev.y, 18, ['#ffe36b', '#ff8b3a', '#ff552e'], 190, 4.2, 40);
+          this.rings.push({ x: ev.x, y: ev.y, r0: 10, r1: (ev.radius || 105) * 0.96, life: 0.45, maxLife: 0.45, color: '#ff7a3c', width: 3.5 });
+        }
+        if (ev.kind === 'lavaTick') this._burst(ev.x, ev.y, 6, ['#ffe36b', '#ff8b3a', '#ff552e'], 130, 3.2, 20);
         break;
       case 'shoot':
-        this._burst(ev.x + Math.cos(ev.angle || 0) * 22, ev.y + Math.sin(ev.angle || 0) * 22, 3, ev.kind === 'snowball' ? ['#ffffff', '#c9efff'] : ['#ffe6a8', '#ffffff'], 70, 2.6, 0);
+        var shootCols = ev.kind === 'snowball' ? ['#ffffff', '#c9efff'] : ((ev.kind === 'firearrow' || ev.kind === 'lavaorb') ? ['#ffe36b', '#ff8b3a', '#ff552e'] : ['#ffe6a8', '#ffffff']);
+        this._burst(ev.x + Math.cos(ev.angle || 0) * 22, ev.y + Math.sin(ev.angle || 0) * 22, 3, shootCols, 70, 2.6, 0);
         break;
       case 'skill':
-        this._floater(ev.x, ev.y - 46, ev.name || '技能', '#8ff4ff', 20, -36);
-        this.rings.push({ x: ev.x, y: ev.y, r0: 12, r1: 62, life: 0.36, maxLife: 0.36, color: '#8ff4ff', width: 3 });
+        var skillCol = ev.charId === 'lava' ? '#ffb15c' : '#8ff4ff';
+        this._floater(ev.x, ev.y - 46, ev.name || '技能', skillCol, 20, -36);
+        this.rings.push({ x: ev.x, y: ev.y, r0: 12, r1: 62, life: 0.36, maxLife: 0.36, color: skillCol, width: 3 });
         break;
       case 'volley':
         this.slashes.push({ x: ev.x, y: ev.y, angle: ev.angle || 0, range: 96, arc: 1.3, life: 0.22, maxLife: 0.22, kind: 'volley' });
@@ -644,6 +719,41 @@
       ctx.save();
       ctx.translate(h.x, h.y);
       var pulse = 0.5 + 0.5 * Math.sin(this.t * 18);
+      if (h.kind === 'lava') {
+        var remain = clamp(h.timer / (h.total || 4.5), 0, 1);
+        var lg = ctx.createRadialGradient(0, 0, h.r * 0.08, 0, 0, h.r);
+        lg.addColorStop(0, 'rgba(255,225,110,' + (0.5 * remain) + ')');
+        lg.addColorStop(0.45, 'rgba(255,124,48,' + (0.42 * remain) + ')');
+        lg.addColorStop(0.82, 'rgba(168,44,20,' + (0.38 * remain) + ')');
+        lg.addColorStop(1, 'rgba(62,18,10,0)');
+        ctx.fillStyle = lg;
+        ctx.beginPath(); ctx.arc(0, 0, h.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,142,66,' + (0.35 + 0.35 * remain) + ')'; ctx.lineWidth = 3;
+        ctx.setLineDash([12, 8]); ctx.lineDashOffset = -this.t * 26;
+        ctx.beginPath(); ctx.arc(0, 0, h.r, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+        // 熔岩气泡与火舌
+        for (var lb = 0; lb < 7; lb++) {
+          var la = lb * 1.71 + this.t * (0.3 + lb * 0.04);
+          var lr = h.r * (0.2 + 0.62 * ((lb * 29) % 10) / 10);
+          var lx = Math.cos(la) * lr, ly = Math.sin(la) * lr;
+          var br = 4 + 3.5 * pulse * (0.5 + ((lb * 17) % 10) / 10);
+          ctx.fillStyle = 'rgba(255,226,120,' + (0.55 * remain) + ')';
+          ctx.beginPath(); ctx.arc(lx, ly, br, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = 'rgba(255,110,42,' + (0.5 * remain) + ')';
+          ctx.beginPath(); ctx.arc(lx + 2, ly + 3, br * 0.7, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(255,196,110,' + (0.42 * remain) + ')'; ctx.lineWidth = 2.2;
+        for (var lc = 0; lc < 5; lc++) {
+          var ca = lc * 1.26 + 0.4;
+          ctx.beginPath(); ctx.moveTo(Math.cos(ca) * h.r * 0.2, Math.sin(ca) * h.r * 0.2);
+          ctx.lineTo(Math.cos(ca + 0.3) * h.r * 0.48, Math.sin(ca + 0.3) * h.r * 0.48);
+          ctx.lineTo(Math.cos(ca - 0.08) * h.r * 0.72, Math.sin(ca - 0.08) * h.r * 0.72);
+          ctx.stroke();
+        }
+        ctx.restore();
+        continue;
+      }
       ctx.fillStyle = 'rgba(255,96,80,' + (0.10 + 0.10 * prog) + ')';
       ctx.beginPath(); ctx.arc(0, 0, h.r, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = 'rgba(255,120,100,' + (0.6 + 0.35 * pulse) + ')'; ctx.lineWidth = 3.5;
@@ -760,6 +870,25 @@
         ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(4, -5); ctx.lineTo(6, 0); ctx.lineTo(4, 5); ctx.closePath(); ctx.fill();
         ctx.strokeStyle = '#9fe8ff'; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(-28, -4); ctx.moveTo(-22, 0); ctx.lineTo(-28, 4); ctx.stroke();
+      } else if (p.kind === 'firearrow') {
+        // 火焰箭：橙红拖尾 + 炽白箭头
+        var fg = ctx.createLinearGradient(-30, 0, 14, 0);
+        fg.addColorStop(0, 'rgba(255,80,30,0)'); fg.addColorStop(0.55, 'rgba(255,128,48,0.65)'); fg.addColorStop(1, 'rgba(255,220,120,0.95)');
+        ctx.strokeStyle = fg; ctx.lineWidth = 8; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(6, 0); ctx.stroke();
+        ctx.fillStyle = '#fff5b8'; ctx.strokeStyle = '#ff6b2c'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(3, -6); ctx.lineTo(6, 0); ctx.lineTo(3, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,170,70,0.75)';
+        ctx.beginPath(); ctx.arc(-10 + Math.sin(this.t * 34 + p.id.length) * 2, -4, 3.2, 0, Math.PI * 2); ctx.arc(-20, 4, 2.2, 0, Math.PI * 2); ctx.fill();
+      } else if (p.kind === 'lavaorb') {
+        // 熔岩爆裂巨弹：跳动炽热核心与环绕火星
+        var og = ctx.createRadialGradient(2, -2, 1, 0, 0, 18);
+        og.addColorStop(0, '#fffbe0'); og.addColorStop(0.35, '#ffd15c'); og.addColorStop(0.68, '#ff6a2c'); og.addColorStop(1, 'rgba(130,26,10,0)');
+        ctx.fillStyle = og; ctx.beginPath(); ctx.arc(0, 0, 18 + Math.sin(this.t * 22) * 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,120,42,0.55)';
+        ctx.beginPath(); ctx.arc(-16, 0, 7, 0, Math.PI * 2); ctx.arc(-29, 2, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,226,130,0.75)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, 12, 0.4, Math.PI * 1.25); ctx.stroke();
       } else if (p.kind === 'snowball') {
         var g = ctx.createRadialGradient(2, -2, 1, 0, 0, 12);
         g.addColorStop(0, '#ffffff'); g.addColorStop(0.65, '#d9f4ff'); g.addColorStop(1, 'rgba(120,200,255,0)');
@@ -805,6 +934,28 @@
         ctx.beginPath(); ctx.arc(0, 0, spinR, Math.PI * 0.7 - k * 6, Math.PI * 1.9 - k * 6); ctx.stroke();
         ctx.strokeStyle = 'rgba(120,190,230,' + (0.65 * (1 - k)) + ')'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(0, 0, spinR * 0.72, -k * 8, Math.PI * 1.35 - k * 8); ctx.stroke();
+      } else if (a.kind === 'lavaBurst') {
+        var lbR = a.radius * (0.45 + 0.55 * k);
+        var lbg = ctx.createRadialGradient(0, 0, lbR * 0.1, 0, 0, lbR);
+        lbg.addColorStop(0, 'rgba(255,246,180,' + (0.65 * (1 - k)) + ')');
+        lbg.addColorStop(0.45, 'rgba(255,128,48,' + (0.48 * (1 - k)) + ')');
+        lbg.addColorStop(1, 'rgba(120,24,10,0)');
+        ctx.fillStyle = lbg; ctx.beginPath(); ctx.arc(0, 0, lbR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,190,96,' + (0.95 * (1 - k)) + ')'; ctx.lineWidth = 9 * (1 - k * 0.6);
+        ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.6 + 0.4 * k), 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,245,200,' + (0.8 * (1 - k)) + ')'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.36 + 0.4 * k), 0, Math.PI * 2); ctx.stroke();
+      } else if (a.kind === 'lavaRain') {
+        var lrg = ctx.createRadialGradient(0, 0, 4, 0, 0, a.radius);
+        lrg.addColorStop(0, 'rgba(255,214,100,' + (0.34 * (1 - k)) + ')'); lrg.addColorStop(0.7, 'rgba(255,104,42,' + (0.24 * (1 - k)) + ')'); lrg.addColorStop(1, 'rgba(255,80,30,0)');
+        ctx.fillStyle = lrg; ctx.beginPath(); ctx.arc(0, 0, a.radius, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,150,72,' + (0.85 * (1 - k)) + ')'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.75 + 0.25 * k), 0, Math.PI * 2); ctx.stroke();
+      } else if (a.kind === 'lavaTick') {
+        ctx.fillStyle = 'rgba(255,150,62,' + (0.22 * (1 - k)) + ')';
+        ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.55 + 0.45 * k), 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,224,128,' + (0.65 * (1 - k)) + ')'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.5 + 0.45 * k), 0, Math.PI * 2); ctx.stroke();
       } else if (a.kind === 'blizzard') {
         var g = ctx.createRadialGradient(0, 0, 4, 0, 0, a.radius);
         g.addColorStop(0, 'rgba(235,250,255,' + (0.42 * (1 - k * 0.6)) + ')'); g.addColorStop(0.7, 'rgba(140,220,255,' + (0.26 * (1 - k)) + ')'); g.addColorStop(1, 'rgba(120,200,255,0)');
