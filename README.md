@@ -6,7 +6,7 @@
 |---|---|
 | 🌐 在线游玩（GitHub Pages） | https://xderoid3.github.io/frost-arena/ |
 | 📡 免费联机服务器健康检查 | https://fa0268d9463bc7.app.lhr.life/health |
-| 📦 安卓 APK | 见交付文件 `dist/雪境乱斗.apk`（GitHub Releases 亦可下载） |
+| 📦 安卓 APK | [GitHub Releases 下载](https://github.com/xderoid3/frost-arena/releases/download/v1.0.0/frost-arena-v1.0.0.apk)（`dist/雪境乱斗.apk` 同文件） |
 
 > 联机服务器通过免费 `localhost.run` SSH 隧道暴露本机 Node 权威服务器（端口 8787）。免费隧道重启后域名可能变化，届时运行 `deploy/update_tunnel.sh` 会自动刷新 `www/js/config.js` 与 `docs/` 并推送。
 
