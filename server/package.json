@@ -1,0 +1,14 @@
+{
+  "name": "frost-arena-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "雪境乱斗 · 免费联机服务器（随机匹配 PVP 1v1 / 自定义 PVE）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node ../tests/server.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

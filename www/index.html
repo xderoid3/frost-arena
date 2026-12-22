@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#081524">
+<meta name="description" content="雪境乱斗 Frost Arena — 单机肉鸽 PVE、1v1 随机匹配 PVP、自定义联机 PVE。">
+<title>雪境乱斗 · Frost Arena</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="snowBg" aria-hidden="true"></canvas>
+
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">❄</div>
+      <div class="brand-text">
+        <h1>雪境乱斗</h1>
+        <span>FROST ARENA · 单机肉鸽 / 1v1 竞技 / 联机讨伐</span>
+      </div>
+    </div>
+    <div class="res-chips">
+      <div class="chip chip-gold" title="金币"><span class="chip-ico">🪙</span><b id="chipGold">0</b></div>
+      <div class="chip chip-mat" title="材料"><span class="chip-ico">🧊</span><b id="chipMats">0</b></div>
+      <div class="chip chip-slash" title="\数"><span class="chip-label">\数</span><b id="chipSlash">0</b></div>
+    </div>
+    <div class="top-actions">
+      <button id="btnQuickPve" class="btn btn-ghost" type="button">🏹 单机 PVE</button>
+      <button id="btnPveMatch" class="btn btn-ice" type="button">🌐 联机 PVE</button>
+      <button id="btnPvpMatch" class="btn btn-fire" type="button">⚔ 匹配 PVP</button>
+    </div>
+  </header>
+
+  <main id="home" class="home">
+    <section class="card hero-card">
+      <div class="hero-stage">
+        <canvas id="heroCanvas"></canvas>
+        <div class="hero-role" id="heroRole">远程</div>
+        <div class="hero-ring"></div>
+      </div>
+      <div class="hero-info">
+        <div class="hero-heading">
+          <h2 id="heroName">弓箭手</h2>
+          <span id="heroTitle">霜风游侠</span>
+        </div>
+        <p id="heroDesc" class="hero-desc"></p>
+        <div class="stat-grid">
+          <div class="stat"><span>生命</span><b id="statHp">82</b></div>
+          <div class="stat"><span>攻击</span><b id="statAtk">14</b></div>
+          <div class="stat"><span>移速</span><b id="statSpd">198</b></div>
+          <div class="stat"><span>攻速</span><b id="statAs">2.17/s</b></div>
+        </div>
+        <div class="skill-box">
+          <div class="skill-box-head"><span class="skill-tag">主动技能</span><span class="skill-cd" id="heroSkillCd">CD 7s</span></div>
+          <b id="heroSkillName">三连箭</b>
+          <p id="heroSkillDesc"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="card roster-card">
+      <div class="section-head">
+        <h3>选择角色</h3>
+        <span class="hint">免费：弓箭手 / 剑士 / 前锋 · 雪人 100 金币解锁</span>
+      </div>
+      <div id="roster" class="roster-grid"></div>
+      <p class="roster-foot">💡 在下方对话框输入 <code>\1 金币100 任意材料10</code> 可增加自定义角色；输入 <code>\</code> 查看全部指令。</p>
+    </section>
+
+    <section class="card start-card">
+      <div class="section-head">
+        <h3>单机 PVE</h3>
+        <span class="hint">死亡 / 主动退出 / 通关均可结算</span>
+      </div>
+      <div class="mode-cards" id="modeCards">
+        <button class="mode-card" data-mode="small" type="button">
+          <div class="mode-top"><span class="mode-ico">🛡️</span><span class="mode-tag">固定 10 小兵</span></div>
+          <b class="mode-name">小局</b>
+          <p>5 波 × 2 小兵 · 无 BOSS</p>
+          <span class="mode-reward">满通 10 金币</span>
+        </button>
+        <button class="mode-card" data-mode="big" type="button">
+          <div class="mode-top"><span class="mode-ico">👑</span><span class="mode-tag">20 小兵 + 1 BOSS</span></div>
+          <b class="mode-name">大局</b>
+          <p>5 波 × 4 小兵 · 5 波一 BOSS</p>
+          <span class="mode-reward">满通 20 金币 + 1 装备</span>
+        </button>
+      </div>
+      <div class="rules-grid">
+        <div class="rule"><i>🪙</i><span><b>1 小兵 = 1 金币</b>击杀即计数</span></div>
+        <div class="rule"><i>👹</i><span><b>5 波一 BOSS</b>大局第 5 波后登场</span></div>
+        <div class="rule"><i>⚔️</i><span><b>BOSS 掉装备</b>随机品质，自动入包</span></div>
+        <div class="rule"><i>🧊</i><span><b>材料未开放</b>BOSS 材料掉落池为空</span></div>
+      </div>
+      <button id="btnStartPve" class="btn btn-primary btn-xl" type="button">❄ 开始单机 PVE · <span id="startModeLabel">大局</span></button>
+      <p class="tiny-note">单机奖励全额结算；联机 PVE 奖励 ×0.2（金币向下取整，装备 20% 概率保留）。</p>
+    </section>
+
+    <section class="card equip-card">
+      <div class="section-head">
+        <h3>背包与装备</h3>
+        <button id="btnOpenBag" class="btn btn-small btn-ghost" type="button">打开背包</button>
+      </div>
+      <div id="equipLine" class="equip-line"></div>
+      <div id="equipStats" class="equip-stats"></div>
+    </section>
+
+    <section class="card console-card">
+      <div class="section-head">
+        <h3>对话框指令</h3>
+        <span class="hint">输入 <code>\</code> 查看有什么</span>
+      </div>
+      <div id="consoleLog" class="console-log"></div>
+      <form id="consoleForm" class="console-form" autocomplete="off">
+        <span class="prompt">›</span>
+        <input id="consoleInput" type="text" placeholder="输入 \ 查看指令，例如：\1 金币100 任意材料10" maxlength="120" enterkeyhint="send">
+        <button class="btn btn-small btn-primary" type="submit">发送</button>
+      </form>
+      <div class="quick-chips">
+        <button type="button" data-cmd="\">\ 有什么</button>
+        <button type="button" data-cmd="\2 任意材料10">\2 任意材料10</button>
+        <button type="button" data-cmd="\3 1">\3 1</button>
+        <button type="button" data-cmd="\1 金币100 任意材料10">\1 金币100 任意材料10</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span id="serverStatus" class="server-status"><i class="dot dot-wait"></i>正在检测联机节点…</span>
+    <span class="footer-right">v1.0.0 · 单机可离线游玩 · 联机随机匹配</span>
+    <button id="btnMute" class="btn btn-mini btn-ghost" type="button" title="音效开关">🔊 音效</button>
+  </footer>
+</div>
+
+<!-- 战斗画面 -->
+<div id="battleScreen" class="battle-screen hidden">
+  <canvas id="gameCanvas"></canvas>
+  <div class="battle-hud">
+    <div class="battle-top">
+      <button id="btnExitBattle" class="btn btn-small btn-danger-ghost" type="button">← 退出并结算</button>
+      <div class="battle-center">
+        <div id="battleTitle" class="battle-title">单机 PVE · 小局</div>
+        <div id="battleSub" class="battle-sub">第 1/5 波 · 小兵 0/10</div>
+        <div id="bossBar" class="boss-bar hidden">
+          <div class="boss-name"><span>👑 冰霜巨像</span><span id="bossHpText"></span></div>
+          <div class="bar"><i id="bossFill"></i></div>
+        </div>
+        <div id="teamStrip" class="team-strip"></div>
+      </div>
+      <div class="battle-right">
+        <div id="battleScore" class="battle-score">金币 +0</div>
+        <div id="battleRoleTag" class="battle-role">弓箭手</div>
+      </div>
+    </div>
+    <div id="battleToast" class="battle-toast"></div>
+    <div id="pvpRespawn" class="pvp-respawn hidden"></div>
+    <div class="battle-controls">
+      <div id="joystick" class="joystick" aria-label="移动摇杆">
+        <div class="joy-ring"></div>
+        <div id="stickKnob" class="knob"></div>
+        <span class="joy-label">移动</span>
+      </div>
+      <div class="battle-buttons">
+        <button id="btnSkill" class="skill-btn" type="button">
+          <span class="skill-key">空格</span>
+          <b id="skillBtnName">技能</b>
+          <span id="skillCdText" class="skill-cd-text"></span>
+        </button>
+      </div>
+    </div>
+    <div id="battleHint" class="battle-hint">拖动左侧摇杆移动 · 自动攻击 · 右下释放技能（PC：WASD + 空格）</div>
+  </div>
+</div>
+
+<!-- 通用弹窗 -->
+<div id="modalRoot" class="modal-root hidden" aria-live="polite">
+  <div class="modal-backdrop" id="modalBackdrop"></div>
+  <div class="modal-card" id="modalCard" role="dialog" aria-modal="true"></div>
+</div>
+<div id="toastRoot" class="toast-root"></div>
+
+<script src="js/core.js"></script>
+<script src="js/console.js"></script>
+<script src="js/render.js"></script>
+<script src="js/net.js"></script>
+<script src="js/config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

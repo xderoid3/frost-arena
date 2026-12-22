@@ -1,0 +1,9 @@
+server/node_modules/
+logs/
+__pycache__/
+*.pyc
+.DS_Store
+dist/
+android/
+build/
+*.log

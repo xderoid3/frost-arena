@@ -1,0 +1,1044 @@
+/* ============================================================
+ * 雪境乱斗 · Frost Arena — 共享游戏核心（浏览器 + Node 通用）
+ * 单机 PVE / 联机 PVE / 联机 PVP 1v1 全部使用这一套规则
+ * ============================================================ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.FrostCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var VERSION = '1.0.0';
+  var WORLD = { w: 900, h: 600 };
+  var PLAYER_RADIUS = 20;
+  var ARENA_PAD = 16;
+
+  /* ---------- 角色 ---------- */
+  var CHARACTERS = {
+    archer: {
+      id: 'archer', name: '弓箭手', title: '霜风游侠', role: '远程', free: true,
+      color: '#3ddc97', accent: '#0d6b54', hp: 82, speed: 198, atk: 14, atkCd: 0.46, range: 330,
+      skillName: '三连箭', skillCd: 7,
+      desc: '灵活远程，自动锁定最近敌人射出霜箭。',
+      skillDesc: '扇形射出 5 支追踪箭，每支 15 点伤害。'
+    },
+    swordsman: {
+      id: 'swordsman', name: '剑士', title: '冰原剑客', role: '近战', free: true,
+      color: '#4da6ff', accent: '#173f86', hp: 118, speed: 184, atk: 22, atkCd: 0.50, range: 80,
+      skillName: '旋风斩', skillCd: 8,
+      desc: '攻守均衡，近身扇形斩击。',
+      skillDesc: '360° 旋风斩，造成 34 点伤害并击退敌人。'
+    },
+    vanguard: {
+      id: 'vanguard', name: '前锋', title: '铁壁先锋', role: '坦克', free: true,
+      color: '#ffb347', accent: '#8f420d', hp: 158, speed: 170, atk: 27, atkCd: 0.66, range: 88,
+      skillName: '野蛮冲撞', skillCd: 9,
+      desc: '高血量前排，攻击自带击退。',
+      skillDesc: '向前冲撞 210 距离，造成 30 点伤害并眩晕 0.9 秒。'
+    },
+    snowman: {
+      id: 'snowman', name: '雪人', title: '永冬守卫', role: '控场', free: false,
+      color: '#e8f6ff', accent: '#5aa9de', hp: 178, speed: 146, atk: 18, atkCd: 0.80, range: 290,
+      skillName: '极寒暴雪', skillCd: 10,
+      desc: '100 金币解锁 · 投掷雪球减速敌人。',
+      skillDesc: '在目标处引发暴雪（半径 130），造成 26 点伤害并冻结 1.1 秒。'
+    }
+  };
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman'];
+  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman'];
+
+  /* ---------- 装备 ---------- */
+  var RARITIES = {
+    common: { id: 'common', name: '普通', color: '#b8c7d9', weight: 46 },
+    rare: { id: 'rare', name: '精良', color: '#4da6ff', weight: 32 },
+    epic: { id: 'epic', name: '史诗', color: '#b07cff', weight: 16 },
+    legend: { id: 'legend', name: '传说', color: '#ffcf5c', weight: 6 }
+  };
+  var RARITY_ORDER = ['common', 'rare', 'epic', 'legend'];
+  var EQUIPMENT = [
+    { id: 'frost_bow', name: '冰霜短弓', slot: '武器', rarity: 'common', stats: { atkPct: 0.06 } },
+    { id: 'snow_armor', name: '雪纹护甲', slot: '护甲', rarity: 'common', stats: { hpFlat: 16 } },
+    { id: 'gale_boots', name: '疾风靴', slot: '靴子', rarity: 'common', stats: { spdPct: 0.05 } },
+    { id: 'ice_blade', name: '寒铁大剑', slot: '武器', rarity: 'rare', stats: { atkPct: 0.10 } },
+    { id: 'aurora_cloak', name: '极光斗篷', slot: '护甲', rarity: 'rare', stats: { hpFlat: 26, spdPct: 0.04 } },
+    { id: 'shard_charm', name: '碎冰护符', slot: '饰品', rarity: 'rare', stats: { atkPct: 0.05, cdrPct: 0.06 } },
+    { id: 'crystal_crown', name: '冰晶王冠', slot: '饰品', rarity: 'epic', stats: { atkPct: 0.12, cdrPct: 0.08 } },
+    { id: 'yeti_heart', name: '雪怪之心', slot: '饰品', rarity: 'epic', stats: { hpFlat: 40, atkPct: 0.06 } },
+    { id: 'frostwolf_boots', name: '霜狼战靴', slot: '靴子', rarity: 'epic', stats: { spdPct: 0.10, atkPct: 0.04 } },
+    { id: 'aurora_blade', name: '极光圣剑', slot: '武器', rarity: 'legend', stats: { atkPct: 0.18, cdrPct: 0.10 } },
+    { id: 'winter_crown', name: '永冬王冠', slot: '饰品', rarity: 'legend', stats: { hpFlat: 60, atkPct: 0.10 } },
+    { id: 'frost_armor', name: '雪境战甲', slot: '护甲', rarity: 'legend', stats: { hpFlat: 50, spdPct: 0.08, cdrPct: 0.06 } }
+  ];
+  var EQUIP_MAP = {};
+  EQUIPMENT.forEach(function (e) { EQUIP_MAP[e.id] = e; });
+
+  /* 材料系统尚未开放：BOSS 材料掉落池为空 → 永远不会掉材料 */
+  var MATERIAL_DROP_POOL = [];
+  var MATERIALS_ENABLED = false;
+
+  /* ---------- PVE 预设 ---------- */
+  var PVE_PRESETS = {
+    small: {
+      id: 'small', label: '小局', waves: 5, perWave: 2, bossEvery: 0, hpMul: 1, dmgMul: 1,
+      desc: '5 波 × 2 小兵 = 固定 10 小兵 · 无 BOSS'
+    },
+    big: {
+      id: 'big', label: '大局', waves: 5, perWave: 4, bossEvery: 5, hpMul: 1, dmgMul: 1,
+      desc: '5 波 × 4 小兵 = 20 小兵 + 1 BOSS · 5 波一 BOSS'
+    }
+  };
+
+  /* ---------- 工具 ---------- */
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function clampInt(v, a, b, d) {
+    v = parseInt(v, 10);
+    if (!isFinite(v)) v = d;
+    return Math.max(a, Math.min(b, v));
+  }
+  function randRange(rng, a, b) { return a + (b - a) * rng(); }
+  function dist(ax, ay, bx, by) { return Math.hypot(ax - bx, ay - by); }
+  function normAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+  function makeRng(seed) {
+    var a = (seed >>> 0) || 1;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function makeSeed() { return ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0; }
+
+  function sanitizePveConfig(cfg) {
+    cfg = cfg || {};
+    if (cfg.id === 'small') return Object.assign({}, PVE_PRESETS.small);
+    if (cfg.id === 'big') return Object.assign({}, PVE_PRESETS.big);
+    var waves = clampInt(cfg.waves, 1, 10, 5);
+    var perWave = clampInt(cfg.perWave, 1, 8, 4);
+    var bossEvery = (cfg.bossEvery === 0 || cfg.bossEvery === false || cfg.bossEvery === '0') ? 0 : 5;
+    var hpMul = clamp(Number(cfg.hpMul) || 1, 0.75, 2);
+    var dmgMul = clamp(Number(cfg.dmgMul) || 1, 0.75, 2);
+    hpMul = Math.round(hpMul * 100) / 100;
+    dmgMul = Math.round(dmgMul * 100) / 100;
+    return {
+      id: 'custom', label: '自定义', waves: waves, perWave: perWave, bossEvery: bossEvery,
+      hpMul: hpMul, dmgMul: dmgMul,
+      desc: waves + ' 波 × ' + perWave + ' 小兵 = ' + (waves * perWave) + ' 小兵' + (bossEvery ? ' · 每 5 波 1 BOSS' : ' · 无 BOSS')
+    };
+  }
+
+  function rollRarity(rng) {
+    var total = 0; RARITY_ORDER.forEach(function (r) { total += RARITIES[r].weight; });
+    var x = rng() * total;
+    for (var i = 0; i < RARITY_ORDER.length; i++) {
+      x -= RARITIES[RARITY_ORDER[i]].weight;
+      if (x <= 0) return RARITY_ORDER[i];
+    }
+    return 'common';
+  }
+  function rollEquipment(rng) {
+    rng = rng || Math.random;
+    var rarity = rollRarity(rng);
+    var pool = EQUIPMENT.filter(function (e) { return e.rarity === rarity; });
+    var t = pool[Math.floor(rng() * pool.length)] || EQUIPMENT[0];
+    return { tplId: t.id, name: t.name, slot: t.slot, rarity: t.rarity, stats: Object.assign({}, t.stats) };
+  }
+  function bonusesFromEquip(equip) {
+    var zero = { atkPct: 0, hpFlat: 0, spdPct: 0, cdrPct: 0 };
+    if (!equip || !equip.tplId) return zero;
+    var t = EQUIP_MAP[equip.tplId];
+    if (!t) return zero;
+    var s = Object.assign({}, zero, t.stats);
+    return s;
+  }
+  function sanitizeBonuses(b) {
+    b = b || {};
+    return {
+      atkPct: clamp(Number(b.atkPct) || 0, 0, 0.3),
+      hpFlat: clamp(Number(b.hpFlat) || 0, 0, 100),
+      spdPct: clamp(Number(b.spdPct) || 0, 0, 0.2),
+      cdrPct: clamp(Number(b.cdrPct) || 0, 0, 0.2)
+    };
+  }
+  function equipScore(eq) {
+    if (!eq || !eq.stats) return 0;
+    var s = eq.stats;
+    return (s.atkPct || 0) * 100 + (s.hpFlat || 0) * 0.5 + (s.spdPct || 0) * 70 + (s.cdrPct || 0) * 90;
+  }
+
+  /* ============================================================
+   * FrostSim — 权威模拟器
+   * ============================================================ */
+  function FrostSim(opts) {
+    opts = opts || {};
+    this.version = VERSION;
+    this.mode = opts.mode === 'pvp' ? 'pvp' : 'pve';
+    this.seed = (opts.seed === undefined || opts.seed === null) ? makeSeed() : (opts.seed >>> 0);
+    this.rng = makeRng(this.seed);
+    this.world = { w: WORLD.w, h: WORLD.h };
+    this.t = 0;
+    this.tick = 0;
+    this.status = 'running';
+    this.endReason = null;
+    this.winnerId = null;
+    this.nextId = 1;
+    this.events = [];
+    this.projectiles = [];
+    this.hazards = [];
+    this.players = [];
+    this.enemies = [];
+    this.drops = [];
+    this.materialsDropped = [];
+    this.minionKills = 0;
+    this.bossKills = 0;
+    this.totalMinionsSpawned = 0;
+    this.wave = 0;
+    this.phase = 'idle';
+    this.waveDelay = 0;
+    this.pendingNextWave = false;
+    this.pveConfig = null;
+    this.pvp = { target: 3, timeLeft: 110, kills: {}, finished: false, hpMul: 1.3 };
+
+    if (this.mode === 'pve') {
+      this.pveConfig = sanitizePveConfig(opts.config);
+      var team = 0;
+      (opts.players || []).forEach(function (pd, i) {
+        this._addPlayer(pd, team, i, (opts.players || []).length);
+      }, this);
+      if (this.players.length === 0) this._addPlayer({ id: 'local', name: '玩家', charId: 'archer' }, 0, 0, 1);
+      this.players.forEach(function (p) { this.pvp.kills[p.id] = 0; }, this);
+      if (this.status === 'running') {
+        this.wave = 1;
+        this._spawnWave();
+      }
+    } else {
+      var list = opts.players || [];
+      list.slice(0, 2).forEach(function (pd, i) {
+        this._addPlayer(pd, i, i, list.length);
+        this.pvp.kills[pd.id] = 0;
+      }, this);
+      if (this.players.length < 2) {
+        // 理论不会发生（服务端只配对两人），补齐占位避免崩溃
+        var need = 2 - this.players.length;
+        for (var i = 0; i < need; i++) {
+          var id = 'bot_' + i;
+          this._addPlayer({ id: id, name: '对手', charId: 'swordsman' }, this.players.length, this.players.length, 2);
+          this.pvp.kills[id] = 0;
+        }
+      }
+      this.phase = 'pvp';
+    }
+  }
+
+  FrostSim.prototype._addPlayer = function (pd, team, slot, total) {
+    pd = pd || {};
+    var charId = CHARACTERS[pd.charId] ? pd.charId : 'archer';
+    var c = CHARACTERS[charId];
+    var b = sanitizeBonuses(pd.bonuses);
+    var p = {
+      id: pd.id || ('p' + (this.players.length + 1)),
+      kind: 'player',
+      charId: charId,
+      team: team,
+      name: String(pd.name || c.name).slice(0, 12),
+      x: 450, y: 300, r: PLAYER_RADIUS,
+      maxHp: Math.round(c.hp * (this.mode === 'pvp' ? this.pvp.hpMul : 1) + b.hpFlat),
+      hp: 0,
+      alive: true, left: false,
+      speed: c.speed * (1 + b.spdPct),
+      atk: c.atk * (1 + b.atkPct),
+      atkCd: c.atkCd, atkTimer: 0, range: c.range,
+      skillCd: c.skillCd, skillTimer: 0, cdMul: 1 - Math.min(0.4, b.cdrPct),
+      facing: 0, vx: 0, vy: 0,
+      slowTimer: 0, slowMul: 0, stunTimer: 0, respawnTimer: 0,
+      dashTimer: 0, dashVx: 0, dashVy: 0, dashHit: null,
+      hitFlash: 0, kills: 0, deaths: 0, damageDealt: 0,
+      input: { mx: 0, my: 0 }, skillQueued: false,
+      spawnX: 450, spawnY: 300, slot: slot
+    };
+    p.hp = p.maxHp;
+    if (this.mode === 'pvp') {
+      p.spawnX = slot === 0 ? 185 : WORLD.w - 185;
+      p.spawnY = WORLD.h / 2;
+      p.x = p.spawnX; p.y = p.spawnY;
+      p.facing = slot === 0 ? 0 : Math.PI;
+    } else {
+      var count = total || 1;
+      var spread = count > 1 ? 90 : 0;
+      p.spawnX = WORLD.w / 2 + (slot - (count - 1) / 2) * spread;
+      p.spawnY = WORLD.h / 2 + 30;
+      p.x = p.spawnX; p.y = p.spawnY;
+      p.facing = -Math.PI / 2;
+    }
+    this.players.push(p);
+    return p;
+  };
+
+  FrostSim.prototype.getPlayer = function (id) {
+    for (var i = 0; i < this.players.length; i++) if (this.players[i].id === id) return this.players[i];
+    return null;
+  };
+
+  FrostSim.prototype.setInput = function (pid, input) {
+    var p = this.getPlayer(pid);
+    if (!p || !p.alive || p.left) return;
+    input = input || {};
+    var mx = Number(input.mx) || 0, my = Number(input.my) || 0;
+    if (mx > 1) mx = 1; if (mx < -1) mx = -1;
+    if (my > 1) my = 1; if (my < -1) my = -1;
+    var len = Math.hypot(mx, my);
+    if (len > 1) { mx /= len; my /= len; }
+    p.input.mx = mx; p.input.my = my;
+    if (input.skill) p.skillQueued = true;
+  };
+
+  FrostSim.prototype.drainEvents = function () {
+    var e = this.events;
+    this.events = [];
+    return e;
+  };
+
+  FrostSim.prototype._nearestEnemy = function (p) {
+    var best = null, bd = Infinity;
+    if (this.mode === 'pvp') {
+      for (var i = 0; i < this.players.length; i++) {
+        var q = this.players[i];
+        if (q.team === p.team || !q.alive || q.left) continue;
+        var d = dist(p.x, p.y, q.x, q.y);
+        if (d < bd) { bd = d; best = q; }
+      }
+    } else {
+      for (var j = 0; j < this.enemies.length; j++) {
+        var e = this.enemies[j];
+        if (!e.alive) continue;
+        var de = dist(p.x, p.y, e.x, e.y);
+        if (de < bd) { bd = de; best = e; }
+      }
+    }
+    return best ? { target: best, d: bd } : null;
+  };
+
+  FrostSim.prototype._nearestPlayer = function (e) {
+    var best = null, bd = Infinity;
+    for (var i = 0; i < this.players.length; i++) {
+      var p = this.players[i];
+      if (!p.alive || p.left) continue;
+      var d = dist(e.x, e.y, p.x, p.y);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best ? { target: best, d: bd } : null;
+  };
+
+  FrostSim.prototype._dealDamage = function (target, amount, source, opts) {
+    if (!target || target.hp <= 0) return;
+    opts = opts || {};
+    if (target.kind === 'player' && !target.alive) return;
+    if ((target.kind === 'minion' || target.kind === 'boss') && !target.alive) return;
+    var dmg = Math.max(1, Math.round(amount));
+    target.hp -= dmg;
+    target.hitFlash = 0.12;
+    if (source && source.kind === 'player') source.damageDealt += dmg;
+    this.events.push({
+      type: 'hit', x: Math.round(target.x), y: Math.round(target.y), amount: dmg,
+      targetId: target.id, crit: !!opts.crit, sourceId: source ? source.id : null
+    });
+    if (target.hp > 0) return;
+    target.hp = 0;
+    target.alive = false;
+
+    if (target.kind === 'minion') {
+      this.minionKills += 1;
+      this.events.push({ type: 'death', id: target.id, kind: 'minion', x: Math.round(target.x), y: Math.round(target.y) });
+      this.events.push({ type: 'gold', x: Math.round(target.x), y: Math.round(target.y), amount: 1 });
+      this.events.push({ type: 'kill', kind: 'minion', by: source ? source.id : null });
+      return;
+    }
+    if (target.kind === 'boss') {
+      this.bossKills += 1;
+      this.events.push({ type: 'death', id: target.id, kind: 'boss', x: Math.round(target.x), y: Math.round(target.y) });
+      this._bossLoot(target, source);
+      this.events.push({ type: 'kill', kind: 'boss', by: source ? source.id : null });
+      return;
+    }
+    if (target.kind === 'player') {
+      target.deaths += 1;
+      if (this.mode === 'pvp') {
+        var killer = (source && source.kind === 'player' && source.team !== target.team) ? source : null;
+        if (killer) {
+          killer.kills += 1;
+          this.pvp.kills[killer.id] = (this.pvp.kills[killer.id] || 0) + 1;
+        }
+        this.events.push({
+          type: 'pvpKill', killer: killer ? killer.id : null, victim: target.id,
+          killerName: killer ? killer.name : '', victimName: target.name,
+          kills: killer ? this.pvp.kills[killer.id] : 0, deaths: target.deaths,
+          x: Math.round(target.x), y: Math.round(target.y)
+        });
+        if (killer && killer.kills >= this.pvp.target) {
+          this.end('ko', killer.id);
+        } else {
+          target.respawnTimer = 1.6;
+          target.stunTimer = 0; target.slowTimer = 0; target.dashTimer = 0;
+        }
+      } else {
+        this.events.push({ type: 'death', id: target.id, kind: 'player', x: Math.round(target.x), y: Math.round(target.y) });
+        this.events.push({ type: 'playerDown', id: target.id, name: target.name });
+        var anyAlive = false;
+        for (var i = 0; i < this.players.length; i++) if (this.players[i].alive && !this.players[i].left) anyAlive = true;
+        if (!anyAlive && this.status === 'running') this.end('defeat', null);
+      }
+    }
+  };
+
+  FrostSim.prototype._bossLoot = function (boss, source) {
+    // BOSS 必掉 1 件装备（随机品质），归属随机一名存活玩家
+    var eq = rollEquipment(this.rng);
+    var alive = this.players.filter(function (p) { return p.alive && !p.left; });
+    if (alive.length === 0) alive = this.players.filter(function (p) { return !p.left; });
+    if (alive.length === 0) alive = this.players;
+    var owner = alive[Math.floor(this.rng() * alive.length)];
+    var drop = { ownerId: owner.id, equip: eq, from: 'boss', x: boss.x, y: boss.y };
+    this.drops.push(drop);
+    this.events.push({ type: 'drop', x: Math.round(boss.x), y: Math.round(boss.y), ownerId: owner.id, equip: eq });
+    // 材料掉落：材料系统没做 → 掉落池为空 → 不会掉落
+    if (MATERIALS_ENABLED && MATERIAL_DROP_POOL.length > 0) {
+      if (this.rng() < 0.75) {
+        var mid = MATERIAL_DROP_POOL[Math.floor(this.rng() * MATERIAL_DROP_POOL.length)];
+        var m = { ownerId: owner.id, material: mid, amount: 1 };
+        this.materialsDropped.push(m);
+        this.events.push({ type: 'materialDrop', ownerId: owner.id, material: mid, amount: 1 });
+      }
+    }
+  };
+
+  /* ---------- 生成敌人 ---------- */
+  FrostSim.prototype._randomSpawnPos = function (minPlayerDist) {
+    var best = { x: 80, y: 80 }, bestScore = -1;
+    for (var attempt = 0; attempt < 14; attempt++) {
+      var edge = Math.floor(this.rng() * 4);
+      var x, y, m = 46;
+      if (edge === 0) { x = randRange(this.rng, m, WORLD.w - m); y = m; }
+      else if (edge === 1) { x = WORLD.w - m; y = randRange(this.rng, m, WORLD.h - m); }
+      else if (edge === 2) { x = randRange(this.rng, m, WORLD.w - m); y = WORLD.h - m; }
+      else { x = m; y = randRange(this.rng, m, WORLD.h - m); }
+      var minD = Infinity;
+      for (var i = 0; i < this.players.length; i++) {
+        var p = this.players[i];
+        if (!p.alive) continue;
+        minD = Math.min(minD, dist(x, y, p.x, p.y));
+      }
+      if (minD > bestScore) { bestScore = minD; best = { x: x, y: y }; }
+      if (minD >= minPlayerDist) break;
+    }
+    return best;
+  };
+
+  FrostSim.prototype._spawnWave = function () {
+    var cfg = this.pveConfig;
+    this.phase = 'waves';
+    var count = cfg.perWave;
+    for (var i = 0; i < count; i++) {
+      var pos = this._randomSpawnPos(170);
+      var hp = Math.round((44 + this.wave * 7 + this.bossKills * 14) * cfg.hpMul);
+      var atk = (7 + this.wave * 0.7) * cfg.dmgMul;
+      var spd = 80 + Math.min(34, this.wave * 3.5);
+      this.enemies.push({
+        id: 'e' + (this.nextId++), kind: 'minion', variant: (this.wave + i) % 3,
+        x: pos.x, y: pos.y, r: 17, hp: hp, maxHp: hp, alive: true,
+        speed: spd, atk: atk, atkCd: 1.05, atkTimer: 0.4 + this.rng() * 0.5,
+        facing: 0, vx: 0, vy: 0, slowTimer: 0, slowMul: 0, stunTimer: 0,
+        hitFlash: 0, spawnT: 0
+      });
+      this.totalMinionsSpawned += 1;
+    }
+    this.events.push({ type: 'wave', wave: this.wave, waves: cfg.waves, count: count, totalMinions: cfg.waves * cfg.perWave });
+  };
+
+  FrostSim.prototype._spawnBoss = function () {
+    var cfg = this.pveConfig;
+    var idx = this.bossKills; // 第几个 BOSS
+    var hp = Math.round(400 * (1 + 0.16 * idx) * cfg.hpMul);
+    var atk = 16 * cfg.dmgMul;
+    var pos = { x: WORLD.w / 2, y: 150 };
+    this.enemies.push({
+      id: 'b' + (this.nextId++), kind: 'boss',
+      x: pos.x, y: pos.y, r: 42, hp: hp, maxHp: hp, alive: true,
+      speed: 62, atk: atk, atkCd: 27, atkTimer: 0,
+      slamTimer: 1.6, slamWindup: 0, shardTimer: 3.6,
+      facing: Math.PI / 2, vx: 0, vy: 0, slowTimer: 0, slowMul: 0, stunTimer: 0,
+      hitFlash: 0, spawnT: 0
+    });
+    this.phase = 'boss';
+    this.events.push({ type: 'bossSpawn', wave: this.wave, name: '冰霜巨像' });
+  };
+
+  /* ---------- 玩家攻击 ---------- */
+  FrostSim.prototype._spawnProjectile = function (owner, angle, opts) {
+    opts = opts || {};
+    var spd = opts.speed || 520;
+    var r = opts.radius || 6;
+    var sx = owner.x + Math.cos(angle) * (owner.r + 6);
+    var sy = owner.y + Math.sin(angle) * (owner.r + 6);
+    this.projectiles.push({
+      id: 'p' + (this.nextId++), kind: opts.kind || 'arrow',
+      ownerId: owner.id, team: owner.team,
+      x: sx, y: sy, vx: Math.cos(angle) * spd, vy: Math.sin(angle) * spd,
+      dmg: opts.dmg, life: opts.life || 1.1, r: r,
+      slow: opts.slow || 0, slowTime: opts.slowTime || 0, stun: opts.stun || 0,
+      radius: opts.hitRadius || r
+    });
+  };
+
+  FrostSim.prototype._aimAngle = function (p, target) {
+    if (!target) return p.facing;
+    var dx = target.x - p.x, dy = target.y - p.y;
+    var d = Math.hypot(dx, dy) || 1;
+    var spd = 520;
+    var lead = Math.min(0.35, d / spd) * 0.55;
+    return Math.atan2(dy + (target.vy || 0) * lead, dx + (target.vx || 0) * lead);
+  };
+
+  FrostSim.prototype._doBasicAttack = function (p, target) {
+    var c = CHARACTERS[p.charId] || CHARACTERS.archer;
+    p.atkTimer = p.atkCd;
+    var ang = this._aimAngle(p, target);
+    p.facing = ang;
+    if (p.charId === 'archer') {
+      this._spawnProjectile(p, ang, { kind: 'arrow', speed: 540, dmg: p.atk, life: 1.0, radius: 6 });
+      this.events.push({ type: 'shoot', x: p.x, y: p.y, angle: ang, kind: 'arrow' });
+    } else if (p.charId === 'snowman') {
+      this._spawnProjectile(p, ang, { kind: 'snowball', speed: 375, dmg: p.atk, life: 1.3, radius: 9, slow: 0.35, slowTime: 1.6 });
+      this.events.push({ type: 'shoot', x: p.x, y: p.y, angle: ang, kind: 'snowball' });
+    } else if (p.charId === 'swordsman') {
+      var half = 1.15;
+      this.events.push({ type: 'slash', x: p.x, y: p.y, angle: ang, range: p.range + 8, arc: half * 2, kind: 'sword' });
+      this._coneHit(p, ang, p.range + 4, half, p.atk, 10, 0);
+    } else { // vanguard
+      var halfV = 0.72;
+      this.events.push({ type: 'slash', x: p.x, y: p.y, angle: ang, range: p.range + 6, arc: halfV * 2, kind: 'spear' });
+      this._coneHit(p, ang, p.range + 4, halfV, p.atk, 22, 0);
+    }
+  };
+
+  FrostSim.prototype._coneHit = function (p, ang, range, half, dmg, knock, stun) {
+    var targets = this.mode === 'pvp' ? this.players : this.enemies;
+    for (var i = 0; i < targets.length; i++) {
+      var t = targets[i];
+      if (t === p || !t.alive || t.left) continue;
+      if (this.mode === 'pvp' && t.team === p.team) continue;
+      var dx = t.x - p.x, dy = t.y - p.y;
+      var d = Math.hypot(dx, dy);
+      if (d > range + t.r) continue;
+      var diff = Math.abs(normAngle(Math.atan2(dy, dx) - ang));
+      if (d > p.r + t.r + 10 && diff > half) continue;
+      this._dealDamage(t, dmg, p);
+      if (knock && t.alive) {
+        var a = Math.atan2(dy, dx);
+        var kd = Math.min(knock, 28);
+        t.x = clamp(t.x + Math.cos(a) * kd, t.r, WORLD.w - t.r);
+        t.y = clamp(t.y + Math.sin(a) * kd, t.r, WORLD.h - t.r);
+      }
+      if (stun && t.alive && t.kind === 'player') t.stunTimer = Math.max(t.stunTimer, stun);
+    }
+  };
+
+  FrostSim.prototype._doSkill = function (p, near) {
+    var c = CHARACTERS[p.charId] || CHARACTERS.archer;
+    p.skillTimer = c.skillCd * p.cdMul;
+    var target = near ? near.target : null;
+    var ang = target ? Math.atan2(target.y - p.y, target.x - p.x) : p.facing;
+    p.facing = ang;
+    this.events.push({ type: 'skill', x: p.x, y: p.y, charId: p.charId, name: c.skillName, angle: ang });
+
+    if (p.charId === 'archer') {
+      // 三连箭：5 支追踪箭扇形
+      for (var i = -2; i <= 2; i++) {
+        this._spawnProjectile(p, ang + i * 0.18, { kind: 'arrow', speed: 580, dmg: p.atk * (15 / 14), life: 1.1, radius: 6 });
+      }
+      this.events.push({ type: 'volley', x: p.x, y: p.y, angle: ang });
+    } else if (p.charId === 'swordsman') {
+      var radius = 108;
+      var targets = this.mode === 'pvp' ? this.players : this.enemies;
+      for (var j = 0; j < targets.length; j++) {
+        var t = targets[j];
+        if (t === p || !t.alive || t.left) continue;
+        if (this.mode === 'pvp' && t.team === p.team) continue;
+        var d = dist(p.x, p.y, t.x, t.y);
+        if (d <= radius + t.r) {
+          this._dealDamage(t, p.atk * (34 / 22), p);
+          if (t.alive) {
+            var a = Math.atan2(t.y - p.y, t.x - p.x);
+            t.x = clamp(t.x + Math.cos(a) * 26, t.r, WORLD.w - t.r);
+            t.y = clamp(t.y + Math.sin(a) * 26, t.r, WORLD.h - t.r);
+          }
+        }
+      }
+      this.events.push({ type: 'aoe', x: p.x, y: p.y, radius: radius, kind: 'whirl' });
+    } else if (p.charId === 'vanguard') {
+      // 野蛮冲撞：位移 + 路径伤害 + 眩晕
+      p.dashTimer = 0.20;
+      var dashSpeed = 1050;
+      p.dashVx = Math.cos(ang) * dashSpeed;
+      p.dashVy = Math.sin(ang) * dashSpeed;
+      p.dashHit = {};
+      p.stunTimer = 0;
+      this.events.push({ type: 'dash', x: p.x, y: p.y, angle: ang });
+    } else if (p.charId === 'snowman') {
+      var tc = target ? { x: target.x, y: target.y } : { x: p.x + Math.cos(ang) * 120, y: p.y + Math.sin(ang) * 120 };
+      tc.x = clamp(tc.x, 20, WORLD.w - 20); tc.y = clamp(tc.y, 20, WORLD.h - 20);
+      var rr = 130;
+      var list = this.mode === 'pvp' ? this.players : this.enemies;
+      for (var k = 0; k < list.length; k++) {
+        var t2 = list[k];
+        if (t2 === p || !t2.alive || t2.left) continue;
+        if (this.mode === 'pvp' && t2.team === p.team) continue;
+        if (dist(tc.x, tc.y, t2.x, t2.y) <= rr + t2.r * 0.4) {
+          this._dealDamage(t2, p.atk * (26 / 18), p);
+          if (t2.alive) {
+            if (t2.kind === 'player') {
+              t2.stunTimer = Math.max(t2.stunTimer, 1.1);
+            } else {
+              t2.slowTimer = Math.max(t2.slowTimer, 2.4);
+              t2.slowMul = Math.max(t2.slowMul, 0.6);
+            }
+          }
+        }
+      }
+      this.events.push({ type: 'aoe', x: Math.round(tc.x), y: Math.round(tc.y), radius: rr, kind: 'blizzard' });
+    }
+  };
+
+  /* ---------- 主更新 ---------- */
+  FrostSim.prototype.update = function (dt) {
+    if (this.status !== 'running') return;
+    dt = Math.min(Math.max(dt || 0.016, 0.0001), 0.05);
+    this.t += dt;
+    this.tick += 1;
+
+    if (this.mode === 'pvp') {
+      this.pvp.timeLeft = Math.max(0, this.pvp.timeLeft - dt);
+      if (this.pvp.timeLeft <= 0) { this._pvpTimeout(); return; }
+    }
+
+    if (this.mode === 'pve' && this.waveDelay > 0) {
+      this.waveDelay -= dt;
+      if (this.waveDelay <= 0) {
+        this.waveDelay = 0;
+        if (this.pendingNextWave) {
+          this.pendingNextWave = false;
+          this.wave += 1;
+          this._spawnWave();
+        }
+      }
+    }
+
+    this._updatePlayers(dt);
+    if (this.status !== 'running') return;
+    if (this.mode === 'pve') this._updateEnemies(dt);
+    if (this.status !== 'running') return;
+    this._updateProjectiles(dt);
+    if (this.status !== 'running') return;
+    this._updateHazards(dt);
+    if (this.status !== 'running') return;
+    this.enemies = this.enemies.filter(function (e) { return e.alive; });
+
+    if (this.mode === 'pve' && this.status === 'running') this._updateWaves();
+  };
+
+  FrostSim.prototype._updatePlayers = function (dt) {
+    for (var i = 0; i < this.players.length; i++) {
+      var p = this.players[i];
+      if (p.left) continue;
+      if (!p.alive) {
+        if (this.mode === 'pvp' && p.respawnTimer > 0) {
+          p.respawnTimer -= dt;
+          if (p.respawnTimer <= 0 && this.status === 'running') {
+            p.alive = true; p.hp = p.maxHp; p.x = p.spawnX; p.y = p.spawnY;
+            p.atkTimer = 0; p.skillTimer = 0; p.stunTimer = 0; p.slowTimer = 0;
+            p.dashTimer = 0; p.vx = 0; p.vy = 0; p.respawnTimer = 0;
+            p.facing = p.team === 0 ? 0 : Math.PI;
+            this.events.push({ type: 'respawn', id: p.id, x: p.x, y: p.y });
+          }
+        }
+        continue;
+      }
+      if (p.atkTimer > 0) p.atkTimer = Math.max(0, p.atkTimer - dt);
+      if (p.skillTimer > 0) p.skillTimer = Math.max(0, p.skillTimer - dt);
+      if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
+      if (p.slowTimer > 0) { p.slowTimer -= dt; if (p.slowTimer <= 0) p.slowMul = 0; }
+      if (p.stunTimer > 0) { p.stunTimer = Math.max(0, p.stunTimer - dt); }
+
+      var stunned = p.stunTimer > 0;
+      var near = this._nearestEnemy(p);
+
+      // 冲锋位移
+      if (p.dashTimer > 0) {
+        p.dashTimer -= dt;
+        var dx = p.dashVx * dt, dy = p.dashVy * dt;
+        var nx = clamp(p.x + dx, p.r, WORLD.w - p.r);
+        var ny = clamp(p.y + dy, p.r, WORLD.h - p.r);
+        // 路径命中
+        var list = this.mode === 'pvp' ? this.players : this.enemies;
+        for (var j = 0; j < list.length; j++) {
+          var t = list[j];
+          if (t === p || !t.alive || t.left) continue;
+          if (this.mode === 'pvp' && t.team === p.team) continue;
+          if (p.dashHit[t.id]) continue;
+          if (dist(nx, ny, t.x, t.y) <= p.r + t.r + 16) {
+            p.dashHit[t.id] = true;
+            this._dealDamage(t, p.atk * (30 / 27), p);
+            if (t.alive) {
+              if (t.kind === 'player') t.stunTimer = Math.max(t.stunTimer, 0.9);
+              else { t.slowTimer = Math.max(t.slowTimer, 1.2); t.slowMul = Math.max(t.slowMul, 0.5); }
+            }
+          }
+        }
+        p.vx = p.dashVx; p.vy = p.dashVy;
+        p.x = nx; p.y = ny;
+        if (p.dashTimer <= 0) { p.dashVx = 0; p.dashVy = 0; p.vx = 0; p.vy = 0; }
+        continue;
+      }
+
+      // 移动
+      var mx = p.input.mx, my = p.input.my;
+      var speed = p.speed * (p.slowTimer > 0 ? (1 - p.slowMul) : 1);
+      if (stunned) { mx = 0; my = 0; }
+      p.vx = mx * speed; p.vy = my * speed;
+      if (mx !== 0 || my !== 0) {
+        p.x = clamp(p.x + p.vx * dt, p.r, WORLD.w - p.r);
+        p.y = clamp(p.y + p.vy * dt, p.r, WORLD.h - p.r);
+      }
+
+      // 朝向：优先最近敌人
+      if (near) p.facing = Math.atan2(near.target.y - p.y, near.target.x - p.x);
+      else if (mx !== 0 || my !== 0) p.facing = Math.atan2(my, mx);
+
+      // 自动普攻
+      if (!stunned && near && near.d <= p.range + near.target.r) {
+        if (p.atkTimer <= 0) this._doBasicAttack(p, near.target);
+      }
+
+      // 技能
+      if (p.skillQueued) {
+        p.skillQueued = false;
+        if (!stunned && p.skillTimer <= 0) this._doSkill(p, near);
+      }
+    }
+  };
+
+  FrostSim.prototype._updateEnemies = function (dt) {
+    for (var i = 0; i < this.enemies.length; i++) {
+      var e = this.enemies[i];
+      if (!e.alive) continue;
+      if (e.spawnT < 0.35) e.spawnT += dt;
+      if (e.atkTimer > 0) e.atkTimer = Math.max(0, e.atkTimer - dt);
+      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.slowTimer > 0) { e.slowTimer -= dt; if (e.slowTimer <= 0) e.slowMul = 0; }
+      if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
+
+      var near = this._nearestPlayer(e);
+      if (!near) { e.vx = 0; e.vy = 0; continue; }
+      var p = near.target, d = near.d;
+      var slowFactor = e.slowTimer > 0 ? (1 - e.slowMul) : 1;
+      if (e.stunTimer > 0) slowFactor = 0;
+      e.facing = Math.atan2(p.y - e.y, p.x - e.x);
+
+      if (e.kind === 'minion') {
+        var stopAt = e.r + p.r + 2;
+        if (d > stopAt) {
+          var sp = e.speed * slowFactor;
+          e.vx = Math.cos(e.facing) * sp; e.vy = Math.sin(e.facing) * sp;
+          e.x = clamp(e.x + e.vx * dt, e.r, WORLD.w - e.r);
+          e.y = clamp(e.y + e.vy * dt, e.r, WORLD.h - e.r);
+        } else { e.vx = 0; e.vy = 0; }
+        if (d <= e.r + p.r + 10 && e.atkTimer <= 0 && e.spawnT >= 0.25) {
+          e.atkTimer = e.atkCd;
+          this._dealDamage(p, e.atk, e);
+          if (this.status !== 'running') return;
+        }
+      } else { // boss
+        e.slamTimer -= dt;
+        e.shardTimer -= dt;
+        if (e.slamWindup > 0) {
+          // 蓄力砸地中，不移动、不放雪晶
+          e.slamWindup -= dt;
+          e.vx = 0; e.vy = 0;
+          if (e.slamWindup <= 0) {
+            e.slamWindup = 0;
+            e.slamTimer = 2.6;
+          }
+          continue;
+        }
+        // 砸地预警
+        if (e.slamTimer <= 0 && d <= 285) {
+          e.slamTimer = 999; // 由 windup 结束重置
+          e.slamWindup = 0.78;
+          this.hazards.push({
+            id: 'h' + (this.nextId++), kind: 'slam', x: e.x, y: e.y, r: 118,
+            timer: 0.78, total: 0.78, dmg: e.atk
+          });
+          this.events.push({ type: 'bossSlam', x: Math.round(e.x), y: Math.round(e.y), radius: 118 });
+          e.vx = 0; e.vy = 0;
+          continue;
+        }
+        // 雪晶弹幕
+        if (e.shardTimer <= 0) {
+          e.shardTimer = 5.2;
+          for (var k = 0; k < 8; k++) {
+            var a = (k / 8) * Math.PI * 2 + this.t * 0.3;
+            this.projectiles.push({
+              id: 'p' + (this.nextId++), kind: 'shard', ownerId: e.id, team: e.team,
+              x: e.x + Math.cos(a) * (e.r + 4), y: e.y + Math.sin(a) * (e.r + 4),
+              vx: Math.cos(a) * 205, vy: Math.sin(a) * 205,
+              dmg: e.atk * 0.52, life: 2.6, r: 8, slow: 0, slowTime: 0, radius: 8
+            });
+          }
+          this.events.push({ type: 'bossVolley', x: Math.round(e.x), y: Math.round(e.y) });
+        }
+        // 追击
+        if (d > e.r + p.r + 8) {
+          var bs = e.speed * slowFactor;
+          e.vx = Math.cos(e.facing) * bs; e.vy = Math.sin(e.facing) * bs;
+          e.x = clamp(e.x + e.vx * dt, e.r, WORLD.w - e.r);
+          e.y = clamp(e.y + e.vy * dt, e.r, WORLD.h - e.r);
+        } else { e.vx = 0; e.vy = 0; }
+        // 近身重击
+        if (d <= e.r + p.r + 12 && e.atkTimer <= 0 && e.spawnT >= 0.4) {
+          e.atkTimer = 1.4;
+          this._dealDamage(p, e.atk * 0.75, e);
+          if (this.status !== 'running') return;
+        }
+      }
+    }
+  };
+
+  FrostSim.prototype._updateHazards = function (dt) {
+    for (var i = this.hazards.length - 1; i >= 0; i--) {
+      var h = this.hazards[i];
+      h.timer -= dt;
+      if (h.timer <= 0) {
+        if (h.kind === 'slam') {
+          for (var j = 0; j < this.players.length; j++) {
+            var p = this.players[j];
+            if (!p.alive || p.left) continue;
+            if (dist(h.x, h.y, p.x, p.y) <= h.r + p.r * 0.4) {
+              this._dealDamage(p, h.dmg, null);
+              if (this.status !== 'running') { this.hazards.splice(i, 1); return; }
+            }
+          }
+          this.events.push({ type: 'aoe', x: Math.round(h.x), y: Math.round(h.y), radius: h.r, kind: 'slam' });
+          this.events.push({ type: 'shake', power: 7 });
+        }
+        this.hazards.splice(i, 1);
+      }
+    }
+  };
+
+  FrostSim.prototype._updateProjectiles = function (dt) {
+    for (var i = this.projectiles.length - 1; i >= 0; i--) {
+      var pr = this.projectiles[i];
+      pr.life -= dt;
+      pr.x += pr.vx * dt; pr.y += pr.vy * dt;
+      if (pr.life <= 0 || pr.x < -20 || pr.x > WORLD.w + 20 || pr.y < -20 || pr.y > WORLD.h + 20) {
+        this.projectiles.splice(i, 1); continue;
+      }
+      var hit = null;
+      if (pr.team === 99 || pr.team === 98) {
+        // 敌方投射物 → 玩家
+        for (var a = 0; a < this.players.length; a++) {
+          var p = this.players[a];
+          if (!p.alive || p.left) continue;
+          if (dist(pr.x, pr.y, p.x, p.y) <= pr.r + p.r) { hit = p; break; }
+        }
+      } else if (this.mode === 'pvp') {
+        for (var b = 0; b < this.players.length; b++) {
+          var q = this.players[b];
+          if (!q.alive || q.left || q.team === pr.team) continue;
+          if (dist(pr.x, pr.y, q.x, q.y) <= pr.r + q.r) { hit = q; break; }
+        }
+      } else {
+        for (var c = 0; c < this.enemies.length; c++) {
+          var e = this.enemies[c];
+          if (!e.alive) continue;
+          if (dist(pr.x, pr.y, e.x, e.y) <= pr.r + e.r) { hit = e; break; }
+        }
+      }
+      if (hit) {
+        var owner = this.getPlayer(pr.ownerId);
+        this._dealDamage(hit, pr.dmg, owner);
+        if (hit.alive && pr.slow > 0 && hit.kind !== 'player') {
+          hit.slowTimer = Math.max(hit.slowTimer, pr.slowTime);
+          hit.slowMul = Math.max(hit.slowMul, pr.slow);
+        }
+        this.events.push({ type: 'impact', x: Math.round(pr.x), y: Math.round(pr.y), kind: pr.kind });
+        this.projectiles.splice(i, 1);
+        if (this.status !== 'running') return;
+      }
+    }
+  };
+
+  FrostSim.prototype._updateWaves = function () {
+    if (this.waveDelay > 0 || this.pendingNextWave) return;
+    if (this.enemies.length > 0) return;
+    var cfg = this.pveConfig;
+    if (this.phase === 'waves') {
+      if (cfg.bossEvery > 0 && this.wave % cfg.bossEvery === 0) {
+        this._spawnBoss();
+        return;
+      }
+      if (this.wave >= cfg.waves) { this.end('victory', null); return; }
+      this.pendingNextWave = true;
+      this.waveDelay = 1.0;
+      this.events.push({ type: 'waveClear', wave: this.wave, nextIn: 1.0 });
+    } else if (this.phase === 'boss') {
+      if (this.wave >= cfg.waves) { this.end('victory', null); return; }
+      this.pendingNextWave = true;
+      this.waveDelay = 1.2;
+      this.events.push({ type: 'waveClear', wave: this.wave, nextIn: 1.2 });
+    }
+  };
+
+  FrostSim.prototype._pvpTimeout = function () {
+    if (this.status !== 'running') return;
+    var p0 = this.players[0], p1 = this.players[1];
+    var k0 = this.pvp.kills[p0.id] || 0, k1 = this.pvp.kills[p1.id] || 0;
+    var winner = null;
+    if (k0 > k1) winner = p0.id;
+    else if (k1 > k0) winner = p1.id;
+    else {
+      var h0 = p0.hp / p0.maxHp, h1 = p1.hp / p1.maxHp;
+      if (h0 > h1 + 0.001) winner = p0.id;
+      else if (h1 > h0 + 0.001) winner = p1.id;
+    }
+    this.end('timeout', winner);
+  };
+
+  FrostSim.prototype.end = function (reason, winnerId) {
+    if (this.status === 'ended') return;
+    this.status = 'ended';
+    this.endReason = reason || 'end';
+    this.winnerId = winnerId || null;
+    this.pvp.finished = true;
+    this.events.push({ type: 'end', reason: this.endReason, winnerId: this.winnerId });
+  };
+
+  FrostSim.prototype.removePlayer = function (pid, reason) {
+    var p = this.getPlayer(pid);
+    if (!p || p.left) return;
+    p.left = true;
+    p.alive = false;
+    p.hp = 0;
+    this.events.push({ type: 'playerLeft', id: p.id, name: p.name, reason: reason || 'left' });
+    if (this.status !== 'running') return;
+    if (this.mode === 'pvp') {
+      var other = null;
+      for (var k = 0; k < this.players.length; k++) if (this.players[k] !== p && !this.players[k].left) other = this.players[k];
+      this.end('opponent_left', other ? other.id : null);
+      return;
+    }
+    var anyAlive = false;
+    for (var i = 0; i < this.players.length; i++) if (this.players[i].alive && !this.players[i].left) anyAlive = true;
+    if (!anyAlive) this.end('all_left', null);
+  };
+
+  /* ---------- 结算 ---------- */
+  FrostSim.prototype.settlePve = function (playerId, multiplier, rng) {
+    var mul = multiplier === undefined || multiplier === null ? 1 : multiplier;
+    var baseGold = this.minionKills; // 1 小兵 = 1 金币
+    var gold = Math.floor(baseGold * mul + 1e-9);
+    var owned = this.drops.filter(function (d) { return d.ownerId === playerId; });
+    var equips = [];
+    for (var i = 0; i < owned.length; i++) {
+      var keep = mul >= 1 ? true : (((rng || Math.random)()) < mul);
+      if (keep) equips.push(owned[i].equip);
+    }
+    return {
+      baseGold: baseGold,
+      multiplier: mul,
+      gold: gold,
+      equips: equips,
+      materials: [], // 材料系统未开放
+      materialsDropped: [],
+      minionKills: this.minionKills,
+      bossKills: this.bossKills,
+      totalMinions: this.pveConfig ? this.pveConfig.waves * this.pveConfig.perWave : 0,
+      dropsLost: owned.length - equips.length
+    };
+  };
+
+  /* ---------- 快照 ---------- */
+  FrostSim.prototype.snapshot = function (withEvents) {
+    var players = this.players.map(function (p) {
+      return {
+        id: p.id, kind: 'player', charId: p.charId, team: p.team, name: p.name,
+        x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, r: p.r,
+        hp: Math.max(0, Math.round(p.hp)), maxHp: p.maxHp, alive: p.alive, left: p.left,
+        facing: Math.round(p.facing * 1000) / 1000,
+        atkTimer: p.atkTimer, skillTimer: Math.round(p.skillTimer * 100) / 100,
+        skillCd: CHARACTERS[p.charId].skillCd * p.cdMul,
+        stunTimer: Math.round(p.stunTimer * 100) / 100,
+        slowTimer: Math.round(p.slowTimer * 100) / 100,
+        dashTimer: p.dashTimer, respawnTimer: Math.round(p.respawnTimer * 100) / 100,
+        hitFlash: p.hitFlash, kills: p.kills, deaths: p.deaths, damageDealt: p.damageDealt
+      };
+    });
+    var enemies = this.enemies.map(function (e) {
+      return {
+        id: e.id, kind: e.kind, variant: e.variant || 0,
+        x: Math.round(e.x * 10) / 10, y: Math.round(e.y * 10) / 10, r: e.r,
+        hp: Math.max(0, Math.round(e.hp)), maxHp: e.maxHp, alive: e.alive,
+        facing: Math.round(e.facing * 1000) / 1000,
+        slowTimer: Math.round(e.slowTimer * 100) / 100,
+        stunTimer: Math.round(e.stunTimer * 100) / 100,
+        hitFlash: e.hitFlash, slamWindup: e.slamWindup || 0,
+        spawnT: e.spawnT || 0
+      };
+    });
+    var projs = this.projectiles.map(function (p) {
+      return {
+        id: p.id, kind: p.kind, x: Math.round(p.x), y: Math.round(p.y),
+        vx: Math.round(p.vx), vy: Math.round(p.vy), r: p.r
+      };
+    });
+    var hazards = this.hazards.map(function (h) {
+      return { id: h.id, kind: h.kind, x: h.x, y: h.y, r: h.r, timer: h.timer, total: h.total };
+    });
+    return {
+      mode: this.mode, t: Math.round(this.t * 1000) / 1000, status: this.status,
+      endReason: this.endReason, winnerId: this.winnerId,
+      wave: this.wave, phase: this.phase, waveDelay: this.waveDelay,
+      minionKills: this.minionKills, bossKills: this.bossKills,
+      totalMinions: this.pveConfig ? this.pveConfig.waves * this.pveConfig.perWave : 0,
+      waves: this.pveConfig ? this.pveConfig.waves : 0,
+      bossEvery: this.pveConfig ? this.pveConfig.bossEvery : 0,
+      pvp: { target: this.pvp.target, timeLeft: Math.round(this.pvp.timeLeft * 10) / 10, kills: Object.assign({}, this.pvp.kills) },
+      players: players, enemies: enemies, projectiles: projs, hazards: hazards,
+      events: withEvents === false ? [] : this.events.slice()
+    };
+  };
+
+  return {
+    VERSION: VERSION,
+    WORLD: WORLD,
+    CHARACTERS: CHARACTERS,
+    CHAR_ORDER: CHAR_ORDER,
+    ARCHETYPES: ARCHETYPES,
+    RARITIES: RARITIES,
+    RARITY_ORDER: RARITY_ORDER,
+    EQUIPMENT: EQUIPMENT,
+    EQUIP_MAP: EQUIP_MAP,
+    MATERIALS_ENABLED: MATERIALS_ENABLED,
+    MATERIAL_DROP_POOL: MATERIAL_DROP_POOL,
+    PVE_PRESETS: PVE_PRESETS,
+    FrostSim: FrostSim,
+    makeRng: makeRng,
+    makeSeed: makeSeed,
+    sanitizePveConfig: sanitizePveConfig,
+    sanitizeBonuses: sanitizeBonuses,
+    rollEquipment: rollEquipment,
+    bonusesFromEquip: bonusesFromEquip,
+    equipScore: equipScore,
+    clamp: clamp,
+    dist: dist
+  };
+});
