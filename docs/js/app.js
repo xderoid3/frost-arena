@@ -170,8 +170,8 @@
   }
   // 阵容上限 ∞：初始 2 人，每次扩容 +1 且可无限购买
   function lineupCap() { return 2 + (save.lineupBought || 0); }
-  // 扩容价格按 100 / 200 / 300 循环：第 1 次 100、第 2 次 200、第 3 次 300、第 4 次回到 100 …
-  function lineupNextCost() { return (((save.lineupBought || 0) % 3) + 1) * 100; }
+  // 扩容价格每次 +100：第 1 次 100、第 2 次 200、第 3 次 300、第 4 次 400 …
+  function lineupNextCost() { return ((save.lineupBought || 0) + 1) * 100; }
   function normalizeLineup() {
     var roster = getRoster();
     var unlockedIds = roster.filter(function (r) { return r.unlocked; }).map(function (r) { return r.id; });
@@ -630,7 +630,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.2');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.3');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -2130,7 +2130,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.2');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.3');
     renderHome();
     startHomeAnim();
     checkServerStatus();
