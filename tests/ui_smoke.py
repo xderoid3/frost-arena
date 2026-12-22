@@ -2,7 +2,7 @@
 """雪境乱斗 v2.0 前端端到端冒烟测试（Playwright + Chromium 无头）
 覆盖：主页 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
-import sys, time
+import re, sys, time
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8090/index.html"
@@ -135,16 +135,19 @@ with sync_playwright() as p:
     got_kill = wait_for(page, lambda pg: pg.locator("#battleScore").inner_text().replace("金币 +", "").strip().isdigit()
                         and int(pg.locator("#battleScore").inner_text().replace("金币 +", "").strip()) >= 1, timeout=15000)
     check(got_kill, "阵容队友 AI 协同自动击杀小兵：" + page.locator("#battleScore").inner_text())
-    kills = int(page.locator("#battleScore").inner_text().replace("金币 +", "").strip())
     page.click("#btnExitBattle"); page.wait_for_timeout(280)
-    check("退出并结算" in page.locator("#modalCard").inner_text(), "退出弹出确认结算弹窗")
+    confirm_text = page.locator("#modalCard").inner_text()
+    check("退出并结算" in confirm_text, "退出弹出确认结算弹窗")
+    m_gold = re.search(r"可结算金币 \+(\d+)", confirm_text)
+    expected_gold = int(m_gold.group(1)) if m_gold else -1
+    check(expected_gold >= 1, f"确认弹窗展示当前可结算金币：+{expected_gold}")
     page.click("#confirmOkBtn"); page.wait_for_timeout(380)
     card_text = page.locator("#modalCard").inner_text()
     check("已退出并结算" in card_text and "无尽模式" in card_text, "主动退出出现结算弹窗并标注无尽模式")
-    check(f"+{kills} 金币" in card_text, f"结算金币与击杀一致：+{kills}")
+    check(f"+{expected_gold} 金币" in card_text, f"结算金币与确认时击杀一致：+{expected_gold}")
     page.click("#settleOkBtn"); page.wait_for_timeout(500)
     check(page.locator("#app").is_visible() and not page.locator("#battleScreen").is_visible(), "结算后返回主页")
-    check(page.locator("#chipGold").inner_text() == str(kills), f"结算金币入账：{kills}")
+    check(page.locator("#chipGold").inner_text() == str(expected_gold), f"结算金币入账：{expected_gold}")
     check(page.locator("#equipLine").inner_text() != "", "装备栏已渲染")
 
     print("== 小局 / 大局模式卡仍可用 ==")

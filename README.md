@@ -135,7 +135,7 @@ cd www && python3 -m http.server 8090 --bind 127.0.0.1
 ```bash
 node tests/core.test.js        # 29 项 PASS（v2：无尽 / 雪球狂砸 / 双技能 / 5 人阵容 / AI 接管 / 整队结算）
 node tests/server.test.js      # 7 项 PASS（旧版兼容服务器）
-python3 tests/ui_smoke.py      # 92 项检查，需 8090 静态站 + 公网（公共 MQTT 中继）+ Playwright Chromium
+python3 tests/ui_smoke.py      # 93 项检查，需 8090 静态站 + 公网（公共 MQTT 中继）+ Playwright Chromium
 ```
 `ui_smoke.py` 覆盖：首页 4 角色 / 阵容默认 2 容量、雪人解锁与双技能、扩容 100→10000→1000000 与 5 人封顶、同一角色重复上阵（主战与队友均可 +1）/ 单槽位下阵 / 切主战、对话框 `\` `\1` `\2` `\3`、无尽模式 5 人（含重复角色）队伍实战 + 雪球狂砸/极寒暴雪冷却、小局/大局卡、背包、公共中继在线状态、双页面 PVP 匹配→开战→认输结算、双页面 PVE 匹配→5+2 重复角色阵容同步→访客退出 ×0.2 结算、单人排队取消。
 
