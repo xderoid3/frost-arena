@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """雪境乱斗 v2.1 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：新手教程 / 主页 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
+覆盖：新手教程 / 主页 / 重生金币倍率 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
 import re, sys, time
 from playwright.sync_api import sync_playwright
@@ -50,7 +50,7 @@ with sync_playwright() as p:
     page.click("#tutNext"); page.wait_for_timeout(150)
     check(page.locator("#tutStepLabel").inner_text() == "第 2 / 6 步" and "上限 ∞" in page.locator("#modalCard").inner_text() and "上阵 +1" in page.locator("#modalCard").inner_text(), "教程第 2 步：无限阵容 / 重复上阵 / 每次 +100")
     page.click("#tutNext"); page.wait_for_timeout(150)
-    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "无尽" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽模式与奖励")
+    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "重生" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽模式与重生奖励")
     page.click("#tutNext"); page.wait_for_timeout(150)
     check("雪球狂砸" in page.locator("#modalCard").inner_text() and "5 秒" in page.locator("#modalCard").inner_text() and "极寒暴雪" in page.locator("#modalCard").inner_text(), "教程第 4 步：雪人双技能")
     page.click("#tutNext"); page.wait_for_timeout(150)
@@ -67,7 +67,7 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.1.0", "页脚版本 v2.1.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.2.0", "页脚版本 v2.2.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 4, "首页角色卡 = 4（弓箭手/剑士/前锋/雪人）")
@@ -81,12 +81,37 @@ with sync_playwright() as p:
     check("无尽" in page.locator("#startModeLabel").inner_text(), "开始按钮默认显示 无尽·高局")
     check(page.locator("#heroSkill2Box").is_visible() is False, "弓箭手无第二技能，技能2 隐藏")
 
-    print("== 存档准备金币（通过 localStorage，无对话框指令）==")
-    def set_gold(n):
-        page.evaluate("(n) => { const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}'); s.gold=n; localStorage.setItem(k, JSON.stringify(s)); }", n)
+    print("== 主页重生：消耗 500→1000→1500…，金币清零，倍率每次 +0.5× 无上限 ==")
+    check(page.locator("#rebirthCard").is_visible(), "主页显示重生卡片")
+    check(page.locator("#rebirthCount").inner_text() == "0 次" and page.locator("#rebirthMult").inner_text() == "×1.0" and page.locator("#rebirthCost").inner_text() == "500 金币", "初始重生：0 次 / 倍率 ×1.0 / 下次 500 金币")
+    check("500" in page.locator("#btnRebirth").inner_text() and "清零" in page.locator("#btnRebirth").inner_text(), "重生按钮显示首次 500 金币并提示金币清零")
+    page.click("#btnRebirth"); page.wait_for_timeout(200)
+    check("金币不足" in page.locator("#toastRoot").inner_text() and not page.locator("#modalRoot").is_visible(), "金币不足时拦截重生并提示")
+    def set_save(**kw):
+        page.evaluate("(kw) => { const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}'); Object.assign(s, kw); localStorage.setItem(k, JSON.stringify(s)); }", kw)
         page.reload(wait_until="load"); page.wait_for_timeout(650)
-    set_gold(100)
-    check(page.locator("#chipGold").inner_text() == "100", "准备金币 100（雪人解锁用）")
+    def set_gold(n):
+        set_save(gold=n)
+    set_save(gold=800, rebirths=0)
+    page.click("#btnRebirth"); page.wait_for_timeout(220)
+    confirm = page.locator("#modalCard").inner_text()
+    check("确认重生" in confirm and "500" in confirm and "×1.5" in confirm and "800" in confirm and "清零" in confirm, "重生确认弹窗说明 500 消耗 / 800 金币清零 / 倍率 ×1.5")
+    page.click("#confirmCancelBtn"); page.wait_for_timeout(200)
+    check(page.locator("#chipGold").inner_text() == "800" and page.locator("#rebirthCount").inner_text() == "0 次", "取消重生不扣金币、不增加重生次数")
+    page.click("#btnRebirth"); page.wait_for_timeout(200)
+    page.click("#confirmOkBtn"); page.wait_for_timeout(300)
+    check(page.locator("#chipGold").inner_text() == "0", "首次重生后金币清零（800→0）")
+    check(page.locator("#rebirthCount").inner_text() == "1 次" and page.locator("#rebirthMult").inner_text() == "×1.5" and page.locator("#rebirthCost").inner_text() == "1000 金币", "首次重生：1 次 / 倍率 ×1.5 / 下次 1000 金币")
+    check("重生成功" in page.locator("#toastRoot").inner_text() and "×1.5" in page.locator("#toastRoot").inner_text(), "重生成功提示展示新倍率")
+    set_save(gold=1600)
+    check(page.locator("#chipGold").inner_text() == "1600", "重生次数与倍率持久化（刷新后仍 1 次 / ×1.5）")
+    page.click("#btnRebirth"); page.wait_for_timeout(220)
+    confirm2 = page.locator("#modalCard").inner_text()
+    check("1000" in confirm2 and "×2.0" in confirm2 and "1500" in confirm2, "第 2 次重生确认：消耗 1000 / 倍率 ×2.0 / 下次 1500")
+    page.click("#confirmOkBtn"); page.wait_for_timeout(300)
+    check(page.locator("#chipGold").inner_text() == "0" and page.locator("#rebirthCount").inner_text() == "2 次" and page.locator("#rebirthMult").inner_text() == "×2.0" and page.locator("#rebirthCost").inner_text() == "1500 金币", "第 2 次重生：金币清零 / 2 次 / 倍率 ×2.0 / 下次 1500")
+    set_save(gold=100, rebirths=0)
+    check(page.locator("#chipGold").inner_text() == "100" and page.locator("#rebirthMult").inner_text() == "×1.0", "准备金币 100（雪人解锁用），倍率回到基线")
 
     print("== 解锁雪人 / 雪人双技能 ==")
     page.click('#roster .char-card[data-id="snowman"] .char-unlock-btn')
@@ -147,7 +172,8 @@ with sync_playwright() as p:
     page.click('#roster .char-card[data-id="snowman"] .char-name'); page.wait_for_timeout(200)
     check(page.locator("#heroName").inner_text() == "雪人" and page.locator("#lineupCount").inner_text() == "6/6", "切回雪人主战，阵容仍 6/6")
 
-    print("== 单机无尽 PVE：阵容 6 人（含重复角色）/ 双技能 / 退出结算 ==")
+    print("== 单机无尽 PVE：阵容 6 人（含重复角色）/ 双技能 / 重生倍率 / 退出结算 ==")
+    set_save(rebirths=1)
     page.click("#btnStartPve"); page.wait_for_timeout(500)
     check(in_battle(page), "进入单机无尽 PVE 战斗界面")
     check("单机 PVE" in page.locator("#battleTitle").inner_text() and "无尽" in page.locator("#battleTitle").inner_text(), "战斗标题：单机 PVE · 无尽·高局")
@@ -159,19 +185,22 @@ with sync_playwright() as p:
     check("就绪" not in page.locator("#skillCdText").inner_text(), "技能1 雪球狂砸进入冷却：" + page.locator("#skillCdText").inner_text())
     page.keyboard.press("q"); page.wait_for_timeout(350)
     check("就绪" not in page.locator("#skillCdText2").inner_text(), "Q 键释放技能2 极寒暴雪进入冷却：" + page.locator("#skillCdText2").inner_text())
-    check(page.locator("#battleScore").inner_text().startswith("金币 +"), "单机 HUD 金币计数（×1 全额）：" + page.locator("#battleScore").inner_text())
-    got_kill = wait_for(page, lambda pg: pg.locator("#battleScore").inner_text().replace("金币 +", "").strip().isdigit()
-                        and int(pg.locator("#battleScore").inner_text().replace("金币 +", "").strip()) >= 1, timeout=15000)
+    check(page.locator("#battleScore").inner_text().startswith("金币 +") and "重生×1.5" in page.locator("#battleScore").inner_text(), "单机 HUD 金币计数展示重生倍率：" + page.locator("#battleScore").inner_text())
+    got_kill = wait_for(page, lambda pg: (lambda m: bool(m) and int(m.group(1)) >= 1)(re.search(r"金币 \+(\d+)", pg.locator("#battleScore").inner_text())), timeout=15000)
     check(got_kill, "阵容队友 AI 协同自动击杀小兵：" + page.locator("#battleScore").inner_text())
     page.click("#btnExitBattle"); page.wait_for_timeout(280)
     confirm_text = page.locator("#modalCard").inner_text()
     check("退出并结算" in confirm_text, "退出弹出确认结算弹窗")
     m_gold = re.search(r"可结算金币 \+(\d+)", confirm_text)
+    m_kills = re.search(r"当前已击杀 (\d+) 只小兵", confirm_text)
     expected_gold = int(m_gold.group(1)) if m_gold else -1
+    kills_now = int(m_kills.group(1)) if m_kills else -1
     check(expected_gold >= 1, f"确认弹窗展示当前可结算金币：+{expected_gold}")
+    check("重生×1.5" in confirm_text and kills_now >= 1 and expected_gold == int(kills_now * 1.5 + 1e-9), f"退出确认金币按重生倍率结算：{kills_now} 击杀 × 1.5 → +{expected_gold}")
     page.click("#confirmOkBtn"); page.wait_for_timeout(380)
     card_text = page.locator("#modalCard").inner_text()
     check("已退出并结算" in card_text and "无尽模式" in card_text, "主动退出出现结算弹窗并标注无尽模式")
+    check("重生倍率 ×1.5" in card_text, "结算弹窗标注重生倍率 ×1.5")
     check(f"+{expected_gold} 金币" in card_text, f"结算金币与确认时击杀一致：+{expected_gold}")
     page.click("#settleOkBtn"); page.wait_for_timeout(500)
     check(page.locator("#app").is_visible() and not page.locator("#battleScreen").is_visible(), "结算后返回主页")

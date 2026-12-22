@@ -134,11 +134,25 @@
         <span>🎮 操作</span><span>🧑‍🤝‍🧑 阵容 ∞</span><span>🗺️ 小局 / 大局 / 无尽</span><span>🌐 公共免费联机</span>
       </div>
     </section>
+    <section class="card rebirth-card" id="rebirthCard">
+      <div class="section-head">
+        <h3>🔥 重生</h3>
+        <span class="rebirth-badge" id="rebirthMultLabel">金币倍率 ×1.0</span>
+      </div>
+      <p class="rebirth-brief">消耗金币并清空当前金币，每次重生让金币收益 <b>+0.5×</b>（无上限）。首次需 500 金币，之后每次 +500。</p>
+      <div class="rebirth-stats">
+        <div><span>已重生</span><b id="rebirthCount">0 次</b></div>
+        <div><span>当前倍率</span><b id="rebirthMult">×1.0</b></div>
+        <div><span>下次消耗</span><b id="rebirthCost">500 金币</b></div>
+      </div>
+      <button id="btnRebirth" class="btn btn-fire btn-xl" type="button">🔥 重生 · 需 500 金币（金币清零）</button>
+      <p class="tiny-note">重生后金币从 0 开始；之后每只小兵的金币与联机 PVE 金币都会乘以重生倍率（与联机 ×0.2 叠乘）。</p>
+    </section>
   </main>
 
   <footer class="footer">
     <span id="serverStatus" class="server-status"><i class="dot dot-wait"></i>正在检测公共联机中继…</span>
-    <span class="footer-right"><span id="footerVer">v2.1.0</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
+    <span class="footer-right"><span id="footerVer">v2.2.0</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
     <button id="btnMute" class="btn btn-mini btn-ghost" type="button" title="音效开关">🔊 音效</button>
   </footer>
 </div>

@@ -52,7 +52,7 @@
       unlocked: ['archer', 'swordsman', 'vanguard'],
       customChars: [], customCounter: 0,
       equipment: [], equipped: null,
-      selectedChar: 'archer', pveMode: 'endless', lineup: ['archer'], lineupBought: 0,
+      selectedChar: 'archer', pveMode: 'endless', lineup: ['archer'], lineupBought: 0, rebirths: 0,
       name: '玩家' + Math.floor(1000 + Math.random() * 9000),
       stats: { runs: 0, kills: 0, pveWins: 0, pvpWins: 0 },
       tutorialSeen: false,
@@ -74,6 +74,7 @@
     s.tutorialSeen = !!s.tutorialSeen;
     s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless') ? s.pveMode : 'endless';
     s.lineupBought = Math.max(0, Math.floor(Number(s.lineupBought) || 0));
+    s.rebirths = Math.max(0, Math.floor(Number(s.rebirths) || 0));
     var cap0 = 2 + s.lineupBought;
     var unlockedMap = {};
     s.unlocked.forEach(function (id) { unlockedMap[id] = 1; });
@@ -199,6 +200,51 @@
   function lineupCap() { return 2 + (save.lineupBought || 0); }
   // 扩容价格每次 +100：第 1 次 100、第 2 次 200、第 3 次 300、第 4 次 400 …
   function lineupNextCost() { return ((save.lineupBought || 0) + 1) * 100; }
+  // 重生：首次 500 金币，每次 +500；每次金币倍率 +0.5x，无上限
+  function rebirthCount() { return Math.max(0, Math.floor(Number(save.rebirths) || 0)); }
+  function rebirthNextCost() { return (rebirthCount() + 1) * 500; }
+  function rebirthMult() { return 1 + rebirthCount() * 0.5; }
+  function rebirthMultLabel(m) { return '×' + (Math.round((m == null ? rebirthMult() : m) * 10) / 10).toFixed(1); }
+  function finalGoldFor(baseGold, modeMul) {
+    return Math.floor((Number(baseGold) || 0) * (modeMul == null ? 1 : modeMul) * rebirthMult() + 1e-9);
+  }
+  function applyRebirthToReward(reward) {
+    var base = reward.baseGold != null ? reward.baseGold : (reward.minionKills || 0);
+    var modeMul = reward.multiplier != null ? reward.multiplier : 1;
+    reward.modeGold = Math.floor(base * modeMul + 1e-9);
+    reward.rebirthMult = rebirthMult();
+    reward.gold = Math.floor(base * modeMul * reward.rebirthMult + 1e-9);
+    return reward;
+  }
+  function doRebirth() {
+    var cost = rebirthNextCost();
+    if (save.gold < cost) { toast('金币不足：重生需要 ' + cost + ' 金币，还差 ' + (cost - save.gold), 'err'); SFX('hit'); return; }
+    var before = rebirthMult();
+    save.gold = 0;
+    save.rebirths = rebirthCount() + 1;
+    saveNow(); SFX('win');
+    toast('🔥 重生成功！金币已清零，金币倍率 ' + rebirthMultLabel(before) + ' → ' + rebirthMultLabel() + '（下次需 ' + rebirthNextCost() + ' 金币）', 'gold');
+    renderHome();
+  }
+  function onRebirthClick() {
+    var cost = rebirthNextCost();
+    if (save.gold < cost) { toast('金币不足：重生需要 ' + cost + ' 金币，还差 ' + (cost - save.gold), 'err'); SFX('hit'); return; }
+    var before = rebirthMult(), after = before + 0.5, extra = save.gold - cost;
+    showConfirmModal({
+      title: '🔥 确认重生？',
+      desc: '本次重生需要 ' + cost + ' 金币，重生后当前金币全部清零（现有 ' + save.gold + ' 金币' + (extra > 0 ? '，超出消耗的 ' + extra + ' 金币也会清零' : '') + '）。金币倍率将从 ' + rebirthMultLabel(before) + ' 提升到 ' + rebirthMultLabel(after) + '，无上限；下次重生需 ' + (cost + 500) + ' 金币。',
+      okText: '确认重生（金币清零）', cancelText: '再想想',
+      onOk: function () { closeModal(); doRebirth(); }
+    });
+  }
+  function renderRebirth() {
+    var el;
+    el = $('rebirthCount'); if (el) el.textContent = rebirthCount() + ' 次';
+    el = $('rebirthMult'); if (el) el.textContent = rebirthMultLabel();
+    el = $('rebirthMultLabel'); if (el) el.textContent = '金币倍率 ' + rebirthMultLabel();
+    el = $('rebirthCost'); if (el) el.textContent = rebirthNextCost() + ' 金币';
+    el = $('btnRebirth'); if (el) el.textContent = '🔥 重生 · 需 ' + rebirthNextCost() + ' 金币（金币清零）';
+  }
   function normalizeLineup() {
     var roster = getRoster();
     var unlockedIds = roster.filter(function (r) { return r.unlocked; }).map(function (r) { return r.id; });
@@ -483,7 +529,7 @@
     if (muteBtn) muteBtn.textContent = save.muted ? '🔇 静音' : '🔊 音效';
   }
   function renderHome() {
-    renderChips(); renderHero(); renderRoster(); renderLineupPanel(); renderModeCards(); renderEquip();
+    renderChips(); renderHero(); renderRoster(); renderLineupPanel(); renderModeCards(); renderEquip(); renderRebirth();
   }
 
   /* ============================================================
@@ -741,7 +787,7 @@
   function settleSingle(b, reason) {
     if (b.settled) return;
     b.settled = true; b.paused = true; b.finished = true;
-    var reward = b.sim.settlePve(singleTeamIds(b), 1);
+    var reward = applyRebirthToReward(b.sim.settlePve(singleTeamIds(b), 1));
     var newItems = applyRewardToSave(reward, reason);
     SFX(reason === 'victory' ? 'win' : 'lose');
     showSettlementModal({
@@ -1279,10 +1325,11 @@
     if (ownerId === sess.id) {
       if (!b.settled) {
         b.settled = true; b.finished = true; b.paused = true;
-        var newItems = applyRewardToSave(reward, reason);
+        var localReward = applyRebirthToReward(Object.assign({}, reward));
+        var newItems = applyRewardToSave(localReward, reason);
         SFX(reason === 'victory' ? 'win' : 'lose');
         showSettlementModal({
-          reason: reason, reward: reward, config: b.config, online: true, newItems: newItems, summary: summary,
+          reason: reason, reward: localReward, config: b.config, online: true, newItems: newItems, summary: summary,
           simWave: b.sim.wave, simWaves: b.config && b.config.infinite ? '∞' : (b.config && b.config.waves)
         });
       }
@@ -1422,7 +1469,8 @@
   function onNetSettled(b, m) {
     if (!b || b.settled) return;
     b.settled = true; b.finished = true; b.paused = true;
-    var reward = m.reward || { gold: 0, equips: [], materials: [], minionKills: 0, bossKills: 0 };
+    var reward = Object.assign({ gold: 0, equips: [], materials: [], minionKills: 0, bossKills: 0 }, m.reward || {});
+    applyRebirthToReward(reward);
     var reason = m.reason || 'end';
     if (m.config) b.config = m.config;
     var newItems = applyRewardToSave(reward, reason);
@@ -1593,9 +1641,9 @@
       var opp = (st.players || []).find(function (p) { return (p.owner || p.id) !== b.ownerId && p.id !== b.myId; });
       scoreText = '你 ' + meKills + ' : ' + (opp ? (opp.kills || 0) : 0) + ' 对手';
     } else if (online) {
-      scoreText = '金币 +' + Math.floor((st.minionKills || 0) * 0.2) + '（×0.2）';
+      scoreText = '金币 +' + finalGoldFor(st.minionKills || 0, 0.2) + '（×0.2' + (rebirthCount() > 0 ? ' · 重生' + rebirthMultLabel() : '') + '）';
     } else {
-      scoreText = '金币 +' + (st.minionKills || 0);
+      scoreText = '金币 +' + finalGoldFor(st.minionKills || 0, 1) + (rebirthCount() > 0 ? '（重生' + rebirthMultLabel() + '）' : '');
     }
     if (b.dom.score.textContent !== scoreText) b.dom.score.textContent = scoreText;
 
@@ -1660,10 +1708,11 @@
     if (modalOpen()) return;
     if (b.type === 'single') {
       var rewardNow = b.sim.settlePve(singleTeamIds(b), 1);
+      var goldNow = finalGoldFor(rewardNow.baseGold, 1);
       b.paused = true; b.acc = 0;
       showConfirmModal({
         title: '退出并结算？',
-        desc: '当前已击杀 ' + b.sim.minionKills + ' 只小兵，可结算金币 +' + rewardNow.gold + (rewardNow.equips.length ? '，BOSS 装备 ' + rewardNow.equips.length + ' 件' : '') + '。退出后本局结束。',
+        desc: '当前已击杀 ' + b.sim.minionKills + ' 只小兵，可结算金币 +' + goldNow + (rebirthCount() > 0 ? '（基础 ' + rewardNow.baseGold + ' × 重生' + rebirthMultLabel() + '）' : '') + (rewardNow.equips.length ? '，BOSS 装备 ' + rewardNow.equips.length + ' 件' : '') + '。退出后本局结束。',
         okText: '退出并结算', cancelText: '继续战斗',
         onOk: function () { closeModal(); settleSingle(b, 'exit'); },
         onCancel: function () { closeModal(); b.paused = false; b.lastTs = 0; }
@@ -1673,7 +1722,7 @@
       var isHost = b.type === 'host';
       showConfirmModal({
         title: '退出并结算？',
-        desc: '联机 PVE 奖励 ×0.2：金币按当前击杀的 20% 结算，BOSS 装备按 20% 概率保留。' + (isHost ? '退出后队友也会按当前进度结算并结束本局。' : '退出后队友可以继续战斗。'),
+        desc: '联机 PVE 奖励 ×0.2：金币按当前击杀的 20% 结算，再乘你的重生金币倍率' + rebirthMultLabel() + '；BOSS 装备按 20% 概率保留。' + (isHost ? '退出后队友也会按当前进度结算并结束本局。' : '退出后队友可以继续战斗。'),
         okText: '退出并结算', cancelText: '继续战斗',
         onOk: function () {
           closeModal(); b.paused = false; b.lastTs = 0; b.exiting = true;
@@ -1767,10 +1816,16 @@
     var math = '';
     if (online) {
       var base = reward.baseGold != null ? reward.baseGold : (reward.minionKills || 0);
-      math = '<div class="settle-math">联机 PVE 奖励 ×0.2：小兵 ' + base + ' 只 × 0.2 → 金币 <b>' + (reward.gold || 0) + '</b>（向下取整）；BOSS 装备每件按 20% 概率保留' +
-        (reward.dropsLost > 0 ? '，本次有 ' + reward.dropsLost + ' 件未保留' : '') + '。</div>';
+      var modeGold = reward.modeGold != null ? reward.modeGold : Math.floor(base * 0.2 + 1e-9);
+      math = '<div class="settle-math">联机 PVE 奖励 ×0.2：小兵 ' + base + ' 只 × 0.2 → 基础金币 ' + modeGold +
+        (reward.rebirthMult && reward.rebirthMult > 1 ? '，再 × 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) + ' → 金币 <b>' + (reward.gold || 0) + '</b>' : ' → 金币 <b>' + (reward.gold || 0) + '</b>') +
+        '（向下取整）；BOSS 装备每件按 20% 概率保留' + (reward.dropsLost > 0 ? '，本次有 ' + reward.dropsLost + ' 件未保留' : '') + '。</div>';
     } else {
-      math = '<div class="settle-math">单机 PVE 奖励全额结算（×1）：1 小兵 = 1 金币；击杀、阵亡或主动退出都会保留已获得的奖励。</div>';
+      if (reward.rebirthMult && reward.rebirthMult > 1) {
+        math = '<div class="settle-math">单机 PVE：基础金币 ' + (reward.modeGold != null ? reward.modeGold : (reward.gold || 0)) + ' × 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) + ' → 金币 <b>' + (reward.gold || 0) + '</b>（向下取整）；击杀、阵亡或主动退出都会保留已获得的奖励。</div>';
+      } else {
+        math = '<div class="settle-math">单机 PVE 奖励全额结算（×1）：1 小兵 = 1 金币；击杀、阵亡或主动退出都会保留已获得的奖励。</div>';
+      }
     }
     var auto = (o.newItems && o.newItems.length) ? '<p class="settle-note">新装备已放入背包，若评分更高已自动装备（可在主页「背包与装备」切换）。</p>' : '';
     var html =
@@ -1781,7 +1836,7 @@
         '<p class="settle-sub">' + esc(subLine) + '</p>' +
       '</div>' +
       '<div class="settle-rewards">' +
-        '<div class="reward-row"><div class="reward-ico">🪙</div><div class="reward-main"><div class="reward-label">金币（1 小兵 = 1 金币）</div><div class="reward-val gold">+' + (reward.gold || 0) + ' 金币</div></div></div>' +
+        '<div class="reward-row"><div class="reward-ico">🪙</div><div class="reward-main"><div class="reward-label">金币（1 小兵 = 1 金币' + (reward.rebirthMult && reward.rebirthMult > 1 ? ' · 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) : '') + '）</div><div class="reward-val gold">+' + (reward.gold || 0) + ' 金币</div></div></div>' +
         '<div class="reward-row"><div class="reward-ico">⚔️</div><div class="reward-main"><div class="reward-label">BOSS 装备</div>' + equipHtml + '</div></div>' +
         '<div class="reward-row"><div class="reward-ico">🧊</div><div class="reward-main"><div class="reward-label">BOSS 材料</div><span class="reward-val dim">+0（材料系统未开放，掉落池为空）</span></div></div>' +
       '</div>' + math + auto +
@@ -1892,6 +1947,7 @@
         '<li><b>大局</b>：5 波 × 4 = 20 小兵，第 5 波后 1 只 BOSS，BOSS 必掉 1 件装备。</li>' +
         '<li><b>无尽·高局</b>（新存档默认）：无限波次，每 5 波 1 只 BOSS，强度持续提升，不会自动通关。</li>' +
         '<li>1 小兵 = 1 金币；BOSS 掉装备；材料系统暂未开放掉落。</li>' +
+        '<li>主页「🔥 重生」：首次 500 金币、之后每次 +500，并把当前金币清零；每次重生让金币倍率 +0.5×，无上限。</li>' +
         '</ul>'
     },
     {
@@ -1917,7 +1973,7 @@
       icon: '🌐',
       title: '公共免费联机',
       html: '<ul>' +
-        '<li><b>联机 PVE</b>：右上角随机匹配队友，2 人自定义讨伐 BOSS；联机结算奖励 ×0.2。</li>' +
+        '<li><b>联机 PVE</b>：右上角随机匹配队友，2 人自定义讨伐 BOSS；联机结算奖励 ×0.2，再乘你的重生金币倍率。</li>' +
         '<li><b>匹配 PVP</b>：1v1 随机对战，仅主战出战，先拿 3 杀或 110 秒时间到判定胜负。</li>' +
         '<li>联机走公共免费中继，不需要房间号或内网穿透；对手退出判你胜，自己退出判负。</li>' +
         '</ul>'
@@ -2159,8 +2215,9 @@
       e.preventDefault(); card.click();
     });
 
-    // 新手教程
+    // 新手教程 / 重生
     $('btnTutorial').addEventListener('click', function () { SFX('click'); openTutorial(0); });
+    $('btnRebirth').addEventListener('click', function () { SFX('click'); onRebirthClick(); });
 
     // 退出按钮
     $('btnExitBattle').addEventListener('click', function (e) { e.preventDefault(); onExitBattle(); });
@@ -2192,7 +2249,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.1.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.2.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
