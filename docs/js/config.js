@@ -7,7 +7,7 @@ window.FROST_CONFIG = {
   SUBTITLE: 'FROST ARENA',
   VERSION: '1.0.0',
   PAGES_URL: 'https://xderoid3.github.io/frost-arena/',
-  WS_URL: 'wss://bab7ad3aef7c60.app.lhr.life/ws',
-  HEALTH_URL: 'https://bab7ad3aef7c60.app.lhr.life/health',
-  TUNNEL_HOST: 'bab7ad3aef7c60.app.lhr.life'
+  WS_URL: 'wss://460c2b9933d203.app.lhr.life/ws',
+  HEALTH_URL: 'https://460c2b9933d203.app.lhr.life/health',
+  TUNNEL_HOST: '460c2b9933d203.app.lhr.life'
 };
