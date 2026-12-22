@@ -625,30 +625,54 @@
   }
 
   function battleCanControlSpeed(b) {
-    return !!b && !b.finished && !b.settled && (b.type === 'single' || (b.type === 'host' && b.mode === 'pve'));
+    return !!b && !b.finished && !b.settled;
+  }
+  function battleShownSpeed(b) {
+    return (b && b.type === 'guest') ? (b.remoteSpeed || 1) : ((b && b.speed) || 1);
   }
   function updateSpeedBtn(b) {
     var btn = b && b.dom && b.dom.speedBtn; if (!btn) return;
     var can = battleCanControlSpeed(b);
-    var shown = can ? (b.speed || 1) : (b.mode === 'pvp' ? 1 : (b.type === 'guest' ? (b.remoteSpeed || 1) : (b.speed || 1)));
+    var shown = can ? battleShownSpeed(b) : 1;
     var label = '⏩ ' + shown + '×';
     if (btn.textContent !== label) btn.textContent = label;
     btn.classList.toggle('on', shown === 2);
-    btn.classList.toggle('locked', !can);
+    btn.classList.remove('locked');
     btn.setAttribute('aria-pressed', shown === 2 ? 'true' : 'false');
-    btn.title = b.mode === 'pvp' ? '联机 PVP 不支持加速' : (can ? '点击切换 1× / 2× 速度' : '联机 PVE 由房主控制加速');
+    btn.title = can ? '点击切换 1× / 2× 速度（联机时全房间同步）' : '当前对局不可切换倍速';
+  }
+  function setHostBattleSpeed(b, spd) {
+    spd = spd === 2 ? 2 : 1;
+    var sess = b && b.session;
+    if (!b || b.finished || b.settled) return;
+    var changed = (b.speed || 1) !== spd;
+    b.speed = spd;
+    save.speed2x = spd === 2;
+    saveNow();
+    updateSpeedBtn(b);
+    if (changed) battleToast(spd === 2 ? '⏩ 已切换为 2 倍速' : '已切回 1 倍速', '', 1000);
+    if (sess && sess.client && sess.client.isOpen() && sess.roomTopic) flushHostState(b);
   }
   function toggleBattleSpeed() {
     var b = battle;
     if (!b || b.finished || b.settled) return;
-    if (b.mode === 'pvp') { toast('联机 PVP 不支持加速', 'warn'); SFX('hit'); return; }
-    if (!battleCanControlSpeed(b)) { toast('联机 PVE 由房主控制加速', 'warn'); SFX('hit'); return; }
-    b.speed = b.speed === 2 ? 1 : 2;
-    save.speed2x = b.speed === 2;
-    saveNow();
+    var target = battleShownSpeed(b) === 2 ? 1 : 2;
+    if (b.type === 'guest') {
+      var sess = b.session;
+      b.remoteSpeed = target; // 乐观更新，等房主 state 广播确认全房间速度
+      b.speedPending = { spd: target, until: performance.now() + 6000, sentAt: performance.now(), startedAt: performance.now() };
+      save.speed2x = target === 2;
+      saveNow();
+      SFX('click');
+      updateSpeedBtn(b);
+      battleToast(target === 2 ? '⏩ 已切换到 2 倍速（全房间同步）' : '已切回 1 倍速（全房间同步）', '', 1000);
+      if (sess && sess.client && sess.client.isOpen() && sess.roomTopic) {
+        sess.client.publish(sess.roomTopic, { t: 'speed', from: sess.id, spd: target, ts: Date.now() });
+      }
+      return;
+    }
     SFX('click');
-    updateSpeedBtn(b);
-    battleToast(b.speed === 2 ? '⏩ 已开启 2 倍速' : '已切回 1 倍速', '', 1000);
+    setHostBattleSpeed(b, target);
   }
 
   function openBattleScreen(b) {
@@ -665,8 +689,8 @@
       skill2Btn: $('btnSkill2'), skill2Name: $('skillBtnName2'), skill2Cd: $('skillCdText2'),
       respawn: $('pvpRespawn'), exit: $('btnExitBattle'), speedBtn: $('btnSpeed')
     };
-    b.speed = (b.type === 'single' || (b.type === 'host' && b.mode === 'pve')) ? (save.speed2x ? 2 : 1) : 1;
-    b.remoteSpeed = 1;
+    b.speed = (b.type === 'single' || b.type === 'host') ? (save.speed2x ? 2 : 1) : 1;
+    b.remoteSpeed = 1; b.hostSpeed = 1;
     if (b.type === 'single') {
       b.dom.title.textContent = '单机 PVE · ' + (b.config.label || '自定义');
       b.latest = b.sim.snapshot(false);
@@ -709,7 +733,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.3.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.4.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -1105,6 +1129,10 @@
           sess.lastGuestSeen = now;
           if (m.t === 'input') {
             if (sess.phase === 'battle' && !sess.guestGone) sess.guestInput = m;
+          } else if (m.t === 'speed') {
+            if (sess.phase === 'battle' && !sess.guestGone && battle && battle.session === sess) {
+              setHostBattleSpeed(battle, m.spd === 2 ? 2 : 1);
+            }
           } else if (m.t === 'leave') {
             handlePeerLeave(sess, m);
           }
@@ -1493,7 +1521,19 @@
   function onNetState(b, m) {
     if (!m || !m.s) return;
     b.target = m.s; b.lastStateRecv = performance.now();
-    if (m.spd) b.remoteSpeed = m.spd === 2 ? 2 : 1;
+    if (m.spd) {
+      var spd = m.spd === 2 ? 2 : 1;
+      b.hostSpeed = spd;
+      var pend = b.speedPending;
+      if (pend) {
+        if (pend.spd === spd) { b.speedPending = null; b.remoteSpeed = spd; }
+        else if (performance.now() > pend.until || performance.now() - (pend.startedAt || 0) > 800) {
+          b.speedPending = null; b.remoteSpeed = spd;
+        }
+      } else {
+        b.remoteSpeed = spd;
+      }
+    }
     if (!b.viewReady) { b.view = cloneState(m.s); b.viewReady = true; }
     var evs = m.ev || [];
     if (evs.length) handleBattleEvents(b, evs);
@@ -1547,7 +1587,7 @@
     b.lastTs = ts;
 
     if (!b.paused && !b.finished && !modalOpen()) {
-      var simSpeed = (b.type === 'single' || (b.type === 'host' && b.mode === 'pve')) ? (b.speed || 1) : 1;
+      var simSpeed = (b.type === 'single' || b.type === 'host') ? (b.speed || 1) : 1;
       if (b.type === 'single') singleStep(b, dt * simSpeed);
       else if (b.type === 'host') hostStep(b, dt * simSpeed);
       else guestStep(b, dt);
@@ -1619,6 +1659,18 @@
       }
       if (skill) b.input.skillQueued = false;
       if (skill2) b.input.skill2Queued = false;
+    }
+    if (b.speedPending) {
+      var pend = b.speedPending;
+      if (now > pend.until) {
+        b.speedPending = null;
+        b.remoteSpeed = b.hostSpeed || 1;
+      } else if (now - (pend.sentAt || 0) > 450) {
+        pend.sentAt = now;
+        if (sess.client && sess.client.isOpen() && sess.roomTopic) {
+          sess.client.publish(sess.roomTopic, { t: 'speed', from: sess.id, spd: pend.spd, ts: Date.now() });
+        }
+      }
     }
     if (b.lastStateRecv && now - b.lastStateRecv > 9000 && !b.finished) handleBattleDisconnect(sess, '房主连接已超时');
   }
@@ -1963,7 +2015,7 @@
         '<li>手机：拖动左下摇杆移动，角色会自动瞄准普攻；右下按钮释放技能。</li>' +
         '<li>电脑：WASD / 方向键移动，空格或 J 放技能 1，Q 或 E 放技能 2。</li>' +
         '<li>单机 PVE 里阵亡，或点「退出并结算」主动离开，都会按当前击杀与进度结算奖励，不会白打。</li>' +
-        '<li>战斗界面右上角「⏩」按钮可切换 1× / 2× 速度；联机 PVE 由房主控制加速，联机 PVP 不可加速。</li>' +
+        '<li>战斗界面右上角「⏩」按钮可切换 1× / 2× 速度；单机与联机对局内都能用，联机时全房间速度同步。</li>' +
         '</ul>'
     },
     {
@@ -2286,7 +2338,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.3.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.4.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
