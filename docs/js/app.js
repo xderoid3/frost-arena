@@ -46,8 +46,8 @@
     s.consoleLog = s.consoleLog.slice(-60);
     s.stats = Object.assign({ runs: 0, kills: 0, pveWins: 0, pvpWins: 0 }, s.stats || {});
     s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless') ? s.pveMode : 'endless';
-    s.lineupBought = Math.max(0, Math.min(3, Math.floor(Number(s.lineupBought) || 0)));
-    var cap0 = Math.min(5, 2 + s.lineupBought);
+    s.lineupBought = Math.max(0, Math.floor(Number(s.lineupBought) || 0));
+    var cap0 = 2 + s.lineupBought;
     var unlockedMap = {};
     s.unlocked.forEach(function (id) { unlockedMap[id] = 1; });
     if (!s.selectedChar || !unlockedMap[s.selectedChar]) s.selectedChar = s.unlocked.indexOf('archer') >= 0 ? 'archer' : (s.unlocked[0] || 'archer');
@@ -168,8 +168,10 @@
     if (!cur) { cur = roster.find(function (r) { return r.unlocked; }) || roster[0]; save.selectedChar = cur.id; }
     return cur;
   }
-  function lineupCap() { return Math.min(5, 2 + (save.lineupBought || 0)); }
-  function lineupNextCost() { return Math.pow(100, (save.lineupBought || 0) + 1); }
+  // 阵容上限 ∞：初始 2 人，每次扩容 +1 且可无限购买
+  function lineupCap() { return 2 + (save.lineupBought || 0); }
+  // 扩容价格按 100 / 200 / 300 循环：第 1 次 100、第 2 次 200、第 3 次 300、第 4 次回到 100 …
+  function lineupNextCost() { return (((save.lineupBought || 0) % 3) + 1) * 100; }
   function normalizeLineup() {
     var roster = getRoster();
     var unlockedIds = roster.filter(function (r) { return r.unlocked; }).map(function (r) { return r.id; });
@@ -254,14 +256,12 @@
     SFX('click'); saveNow(); renderHome();
   }
   function expandLineup() {
-    var cap = lineupCap();
-    if (cap >= 5) { toast('阵容已达上限 5 人', 'warn'); return; }
     var cost = lineupNextCost();
     if (save.gold < cost) { toast('金币不足：扩容需要 ' + cost + ' 金币，还差 ' + (cost - save.gold), 'err'); SFX('hit'); return; }
     save.gold -= cost;
-    save.lineupBought = Math.min(3, (save.lineupBought || 0) + 1);
+    save.lineupBought = (save.lineupBought || 0) + 1;
     saveNow(); SFX('win');
-    toast('🎉 阵容扩容成功！上限提升至 ' + lineupCap() + ' 人', 'gold');
+    toast('🎉 阵容扩容成功！上限提升至 ' + lineupCap() + ' 人，下次扩容需 ' + lineupNextCost() + ' 金币', 'gold');
     renderHome();
   }
   function equippedItem() {
@@ -408,16 +408,10 @@
     $('lineupChips').innerHTML = chips;
     var btn = $('btnExpandLineup');
     if (!btn) return;
-    if (cap >= 5) {
-      btn.textContent = '阵容已满 · 上限 5 人';
-      btn.disabled = true;
-      btn.setAttribute('data-cost', '0');
-    } else {
-      var cost = lineupNextCost();
-      btn.disabled = false;
-      btn.textContent = '扩容 +1 · 需 ' + cost + ' 金币（上限 5）';
-      btn.setAttribute('data-cost', String(cost));
-    }
+    var cost = lineupNextCost();
+    btn.disabled = false;
+    btn.textContent = '扩容 +1 · 需 ' + cost + ' 金币（上限 ∞）';
+    btn.setAttribute('data-cost', String(cost));
   }
   function renderRoster() {
     var sel = ensureSelection();
@@ -636,7 +630,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.1');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.2');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -800,7 +794,7 @@
       out.push({ charId: cid, name: String(x.name || Core.CHARACTERS[cid].name).slice(0, 12) });
     });
     if (!out.length) { var fb = Core.CHARACTERS[fallbackChar] ? fallbackChar : 'archer'; out.push({ charId: fb, name: Core.CHARACTERS[fb].name }); }
-    return out.slice(0, 5);
+    return out;
   }
 
   function createSession(mode, config) {
@@ -1074,7 +1068,7 @@
     } else {
       gl0[0] = { charId: sess.guestInfo.charId, name: sess.guestInfo.name };
     }
-    sess.guestInfo.lineup = gl0.slice(0, 5);
+    sess.guestInfo.lineup = gl0;
     sess.roomId = roomId; sess.roomTopic = roomTopic(roomId);
     sess.matchConfig = sess.mode === 'pve' ? Core.sanitizePveConfig(Object.assign({ id: 'custom' }, sess.config || {})) : null;
     sess.phase = 'matched'; sess.guestGone = false; sess.lastGuestSeen = now;
@@ -2136,7 +2130,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.1');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.2');
     renderHome();
     startHomeAnim();
     checkServerStatus();

@@ -76,7 +76,7 @@
           <button id="btnExpandLineup" class="btn btn-small btn-gold" type="button">扩容 +1 · 需 100 金币</button>
         </div>
         <div id="lineupChips" class="lineup-chips"></div>
-        <p class="lineup-note">主战由你操控，其余队友自动作战（AI）。默认容量 2 人，上限 5 人；第 n 次扩容需 100ⁿ 金币（100 → 10000 → 1000000）。</p>
+        <p class="lineup-note">主战由你操控，其余队友自动作战（AI）。默认容量 2 人，上限 ∞（可无限扩容）；扩容价格循环：第 1 次 100、第 2 次 200、第 3 次 300、第 4 次 100 …循环。同一角色可重复上阵直到上限。</p>
       </div>
       <div id="roster" class="roster-grid"></div>
       <p class="roster-foot">💡 点击角色卡切换主战；点「上阵 / 下阵」调整阵容。在下方对话框输入 <code>\1 金币100 任意材料10</code> 可增加自定义角色；输入 <code>\</code> 查看全部指令。</p>
@@ -148,7 +148,7 @@
 
   <footer class="footer">
     <span id="serverStatus" class="server-status"><i class="dot dot-wait"></i>正在检测公共联机中继…</span>
-    <span class="footer-right"><span id="footerVer">v2.0.1</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
+    <span class="footer-right"><span id="footerVer">v2.0.2</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
     <button id="btnMute" class="btn btn-mini btn-ghost" type="button" title="音效开关">🔊 音效</button>
   </footer>
 </div>

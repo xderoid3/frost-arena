@@ -326,7 +326,7 @@ test('雪人技能2为原「极寒暴雪」：独立冷却、范围伤害与冻�
   assert.strictEqual(p.skillTimer, 0, '技能2不应占用技能1冷却');
   assert.ok(enemy.slowTimer > 0 || !enemy.alive, '命中敌人应减速或击杀');
 });
-test('阵容：最多 5 名角色同时出战且出生位置不重叠', () => {
+test('阵容：5 名角色同时出战且出生位置不重叠', () => {
   const players = [
     { id: 'local', charId: 'archer', owner: 'local' },
     { id: 'a1', charId: 'swordsman', owner: 'local', companion: true, ai: true },
@@ -412,6 +412,27 @@ test('BOSS 装备优先归属真人主战而非 AI 队友', () => {
   for (let i = 0; i < 8; i++) sim._bossLoot({ x: 100, y: 100 }, sim.players[0]);
   assert.strictEqual(sim.drops.length, 8);
   assert.ok(sim.drops.every(d => d.ownerId === 'local'), '有真人主战存活时 BOSS 装备应归真人主战');
+});
+
+test('阵容上限 ∞：12 名角色（含重复角色）自动换行出生、互不重叠', () => {
+  const players = [];
+  const chars = ['archer', 'snowman', 'swordsman', 'vanguard'];
+  for (let i = 0; i < 12; i++) {
+    players.push({ id: i === 0 ? 'local' : ('a' + i), charId: chars[i % chars.length], owner: 'local', companion: i > 0, ai: i > 0 });
+  }
+  const sim = makePveSim({ id: 'big' }, { seed: 36, players });
+  assert.strictEqual(sim.players.length, 12, '应创建 12 名角色');
+  assert.strictEqual(sim.players.filter(p => p.companion).length, 11);
+  const pts = sim.players.map(p => ({ x: p.spawnX, y: p.spawnY }));
+  assert.ok(pts.every(pt => pt.x > 0 && pt.x < Core.WORLD.w && pt.y > 0 && pt.y < Core.WORLD.h), '出生点应都在战场内');
+  let minD = Infinity;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+    minD = Math.min(minD, Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y));
+  }
+  assert.ok(minD > 30, '12 名角色出生点最小间距应大于 30，实际 ' + minD.toFixed(1));
+  // 重复角色也能正常跑数帧
+  for (let i = 0; i < 15 && sim.status === 'running'; i++) { sim.update(1 / 30); sim.drainEvents(); }
+  assert.ok(sim.players.length === 12);
 });
 
 console.log('\n通过 ' + passed + ' 项测试');

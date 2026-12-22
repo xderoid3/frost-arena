@@ -275,9 +275,16 @@
       p.facing = slot === 0 ? 0 : Math.PI;
     } else {
       var count = total || 1;
-      var spread = count > 1 ? Math.min(90, Math.floor(640 / (count - 1))) : 0;
-      p.spawnX = WORLD.w / 2 + (slot - (count - 1) / 2) * spread;
-      p.spawnY = WORLD.h / 2 + 30;
+      // 阵容上限 ∞：每行最多 10 人，超过自动换行并居中，避免超大队列出生点重叠
+      var cols = Math.min(count, 10);
+      var rows = Math.ceil(count / cols);
+      var row = Math.floor(slot / cols);
+      var rowStart = row * cols;
+      var inRow = Math.min(cols, count - rowStart);
+      var colIndex = slot - rowStart;
+      var spread = cols > 1 ? Math.min(90, Math.floor(680 / (cols - 1))) : 0;
+      p.spawnX = WORLD.w / 2 + (colIndex - (inRow - 1) / 2) * spread;
+      p.spawnY = WORLD.h / 2 + 30 + (row - (rows - 1) / 2) * 46;
       p.x = p.spawnX; p.y = p.spawnY;
       p.facing = -Math.PI / 2;
     }
