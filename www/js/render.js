@@ -153,7 +153,7 @@
       ctx.fillStyle = '#e08b2e';
       ctx.beginPath(); ctx.moveTo(0, -r * 0.3); ctx.lineTo(r * 0.14, 0); ctx.lineTo(0, r * 0.3); ctx.lineTo(-r * 0.14, 0); ctx.closePath(); ctx.fill();
       ctx.restore();
-    } else { // snowman
+    } else if (charId === 'snowman') {
       var gB = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r * 1.05);
       gB.addColorStop(0, '#ffffff'); gB.addColorStop(0.6, '#e9f7ff'); gB.addColorStop(1, '#9fd0ef');
       // 树枝手臂
@@ -183,6 +183,42 @@
       var sb = ctx.createRadialGradient(r * 0.82, r * 0.46, 1, r * 0.9, r * 0.54, r * 0.38);
       sb.addColorStop(0, '#ffffff'); sb.addColorStop(0.7, '#dff3ff'); sb.addColorStop(1, 'rgba(130,205,250,0.15)');
       ctx.fillStyle = sb; ctx.beginPath(); ctx.arc(r * 0.9, r * 0.54, r * 0.3, 0, Math.PI * 2); ctx.fill();
+    } else if (charId === 'armor') {
+      // 盔甲：寒铁重装，双肩巨甲 + 面甲盔 + 双刃战斧
+      var gArm = ctx.createRadialGradient(-r * 0.25, -r * 0.3, r * 0.1, 0, 0, r * 1.06);
+      gArm.addColorStop(0, '#eef5fc'); gArm.addColorStop(0.5, '#9db2c5'); gArm.addColorStop(1, '#3a4d60');
+      // 背后战旗 / 披风
+      ctx.fillStyle = '#2d4258';
+      ctx.beginPath(); ctx.moveTo(-r * 0.55, -r * 0.5); ctx.quadraticCurveTo(-r * 1.28, -r * 0.1 + Math.sin(t * 4 + phase) * r * 0.08, -r * 0.78, r * 0.1); ctx.quadraticCurveTo(-r * 0.9, r * 0.42, -r * 0.42, r * 0.52); ctx.closePath(); ctx.fill();
+      // 肩甲
+      ctx.fillStyle = '#cddbe8'; ctx.strokeStyle = '#22364a'; ctx.lineWidth = Math.max(1.6, r * 0.08);
+      ctx.beginPath(); ctx.arc(-r * 0.14, -r * 0.84, r * 0.42, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(-r * 0.14, r * 0.84, r * 0.42, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // 甲身
+      ctx.fillStyle = gArm; ctx.beginPath(); ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // 胸甲棱线
+      ctx.strokeStyle = 'rgba(235,248,255,0.7)'; ctx.lineWidth = r * 0.075; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(-r * 0.52, -r * 0.44); ctx.lineTo(r * 0.02, 0); ctx.lineTo(-r * 0.52, r * 0.44); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-r * 0.58, 0); ctx.lineTo(r * 0.28, 0); ctx.stroke();
+      // 面甲头盔
+      ctx.fillStyle = '#e3edf6'; ctx.strokeStyle = '#253a4e'; ctx.lineWidth = Math.max(1.4, r * 0.075);
+      ctx.beginPath(); ctx.arc(r * 0.2, 0, r * 0.56, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#1f3145'; roundRect(ctx, r * 0.38, -r * 0.3, r * 0.24, r * 0.6, r * 0.08); ctx.fill();
+      ctx.fillStyle = '#8fe6ff';
+      roundRect(ctx, r * 0.5, -r * 0.2, r * 0.07, r * 0.4, r * 0.03); ctx.fill();
+      // 头盔冰蓝盔缨
+      ctx.fillStyle = '#5bc8f5';
+      ctx.beginPath(); ctx.moveTo(-r * 0.34, -r * 0.18); ctx.quadraticCurveTo(-r * 0.86, -r * 0.06 + Math.sin(t * 5 + phase) * r * 0.09, -r * 0.74, r * 0.02); ctx.quadraticCurveTo(-r * 0.56, r * 0.1, -r * 0.34, r * 0.18); ctx.closePath(); ctx.fill();
+      // 双刃战斧（旋转劈砍的视觉特征）
+      ctx.save();
+      ctx.translate(r * 0.34, 0); ctx.rotate(-0.2 + Math.sin(t * 2.2 + phase) * 0.05);
+      ctx.strokeStyle = '#8a6a45'; ctx.lineWidth = Math.max(2, r * 0.12); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(r * 0.05, 0); ctx.lineTo(r * 1.25, 0); ctx.stroke();
+      ctx.fillStyle = '#eef8ff'; ctx.strokeStyle = '#4d6b85'; ctx.lineWidth = r * 0.05;
+      ctx.beginPath(); ctx.moveTo(r * 0.98, -r * 0.16); ctx.quadraticCurveTo(r * 1.56, -r * 0.62, r * 1.58, 0); ctx.quadraticCurveTo(r * 1.56, r * 0.62, r * 0.98, r * 0.16); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#b7c7d6'; ctx.beginPath(); ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2); ctx.fill();
     }
 
     // 受击白闪
@@ -459,6 +495,16 @@
         this._floater(ev.x, ev.y - 18, '+' + ev.amount + ' 金币', '#ffd66b', 16, -52);
         this._burst(ev.x, ev.y, 5, ['#ffd66b', '#fff4c2'], 120, 3.2, 60);
         break;
+      case 'materialDrop':
+        this._floater(ev.x, ev.y - 34, '材料掉落！', '#9fe8ff', 22, -50);
+        this._floater(ev.x, ev.y - 10, (ev.material || '装甲') + ' +' + (ev.amount || 1), '#d8f6ff', 17, -42);
+        this._burst(ev.x, ev.y, 18, ['#9fe8ff', '#ffffff', '#d8f6ff'], 210, 5, 40);
+        this.rings.push({ x: ev.x, y: ev.y, r0: 8, r1: 92, life: 0.5, maxLife: 0.5, color: '#9fe8ff', width: 3.5 });
+        break;
+      case 'shield':
+        this.rings.push({ x: ev.x, y: ev.y, r0: 14, r1: 62, life: 0.42, maxLife: 0.42, color: '#8fe6ff', width: 4 });
+        this._burst(ev.x, ev.y, 14, ['#d8f6ff', '#8fe6ff', '#ffffff'], 180, 4, 0);
+        break;
       case 'drop':
         var eq = ev.equip || {};
         var rc = (C.RARITIES[eq.rarity] || C.RARITIES.common).color;
@@ -473,8 +519,9 @@
         break;
       case 'aoe':
         this.aoes.push({ x: ev.x, y: ev.y, radius: ev.radius || 100, kind: ev.kind || 'whirl', life: 0.5, maxLife: 0.5 });
-        this.shake = Math.max(this.shake, ev.kind === 'slam' ? 8 : 3);
+        this.shake = Math.max(this.shake, ev.kind === 'slam' ? 8 : (ev.kind === 'spin' ? 5 : 3));
         if (ev.kind === 'blizzard') this._burst(ev.x, ev.y, 22, ['#ffffff', '#bfeeff', '#8fdcff'], 260, 4.5, 0);
+        if (ev.kind === 'spin') this._burst(ev.x, ev.y, 16, ['#eef8ff', '#b7d8ee', '#9fe8ff'], 230, 4.5, 0);
         break;
       case 'shoot':
         this._burst(ev.x + Math.cos(ev.angle || 0) * 22, ev.y + Math.sin(ev.angle || 0) * 22, 3, ev.kind === 'snowball' ? ['#ffffff', '#c9efff'] : ['#ffe6a8', '#ffffff'], 70, 2.6, 0);
@@ -638,6 +685,19 @@
         drawCharacter(ctx, e.charId, e.x, e.y, e.r, e.facing || 0, t, {
           ring: ringColor, hitFlash: e.hitFlash || 0, phase: (parseInt(String(e.id).replace(/\D/g, ''), 10) || 0) * 1.3
         });
+        // 护盾：环绕角色的冰蓝能量罩
+        if (e.shieldTimer > 0) {
+          var shR = e.r * 1.48 + Math.sin(t * 6 + e.x * 0.05) * 2.2;
+          ctx.save(); ctx.translate(e.x, e.y);
+          var shG = ctx.createRadialGradient(0, 0, shR * 0.55, 0, 0, shR);
+          shG.addColorStop(0, 'rgba(140,225,255,0)'); shG.addColorStop(0.78, 'rgba(140,225,255,0.16)'); shG.addColorStop(1, 'rgba(180,240,255,0.42)');
+          ctx.fillStyle = shG; ctx.beginPath(); ctx.arc(0, 0, shR, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(175,236,255,0.92)'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(0, 0, shR, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5; ctx.setLineDash([8, 7]); ctx.lineDashOffset = -t * 26;
+          ctx.beginPath(); ctx.arc(0, 0, shR + 5, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
         // 状态小标：减速/眩晕
         if (e.stunTimer > 0) {
           ctx.save(); ctx.translate(e.x, e.y - e.r - 26);
@@ -734,6 +794,17 @@
         ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.55 + 0.45 * k), -0.3 + k * 4, Math.PI * 1.5 + k * 4); ctx.stroke();
         ctx.strokeStyle = 'rgba(255,255,255,' + (0.7 * (1 - k)) + ')'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.4 + 0.5 * k), 1 + k * 5, Math.PI * 1.2 + k * 5); ctx.stroke();
+      } else if (a.kind === 'spin') {
+        var spinR = a.radius * (0.58 + 0.42 * k);
+        var sg = ctx.createRadialGradient(0, 0, spinR * 0.35, 0, 0, spinR);
+        sg.addColorStop(0, 'rgba(210,240,255,0)'); sg.addColorStop(0.75, 'rgba(170,225,255,' + (0.25 * (1 - k)) + ')'); sg.addColorStop(1, 'rgba(220,245,255,' + (0.42 * (1 - k)) + ')');
+        ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(0, 0, spinR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(205,240,255,' + (0.95 * (1 - k)) + ')'; ctx.lineWidth = 11; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(0, 0, spinR, k * 7, Math.PI * 1.55 + k * 7); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.8 * (1 - k)) + ')'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(0, 0, spinR, Math.PI * 0.7 - k * 6, Math.PI * 1.9 - k * 6); ctx.stroke();
+        ctx.strokeStyle = 'rgba(120,190,230,' + (0.65 * (1 - k)) + ')'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(0, 0, spinR * 0.72, -k * 8, Math.PI * 1.35 - k * 8); ctx.stroke();
       } else if (a.kind === 'blizzard') {
         var g = ctx.createRadialGradient(0, 0, 4, 0, 0, a.radius);
         g.addColorStop(0, 'rgba(235,250,255,' + (0.42 * (1 - k * 0.6)) + ')'); g.addColorStop(0.7, 'rgba(140,220,255,' + (0.26 * (1 - k)) + ')'); g.addColorStop(1, 'rgba(120,200,255,0)');

@@ -22,14 +22,19 @@ function runSim(sim, maxT, step, onTick) {
 }
 
 console.log('== 角色与配置 ==');
-test('免费角色为弓箭手/剑士/前锋，雪人需 100 金币', () => {
-  assert.deepStrictEqual(Core.CHAR_ORDER, ['archer', 'swordsman', 'vanguard', 'snowman']);
+test('角色表：免费 弓箭手/剑士/前锋，雪人 100 金币，盔甲 125 金币+装甲×1', () => {
+  assert.deepStrictEqual(Core.CHAR_ORDER, ['archer', 'swordsman', 'vanguard', 'snowman', 'armor']);
   assert.strictEqual(Core.CHARACTERS.archer.name, '弓箭手');
   assert.strictEqual(Core.CHARACTERS.swordsman.name, '剑士');
   assert.strictEqual(Core.CHARACTERS.vanguard.name, '前锋');
   assert.strictEqual(Core.CHARACTERS.snowman.name, '雪人');
   assert.strictEqual(Core.CHARACTERS.snowman.free, false);
   assert.strictEqual(Core.CHARACTERS.archer.free, true);
+  assert.strictEqual(Core.CHARACTERS.armor.name, '盔甲');
+  assert.strictEqual(Core.CHARACTERS.armor.free, false);
+  assert.strictEqual(Core.CHARACTERS.armor.skillName, '旋劈');
+  assert.strictEqual(Core.CHARACTERS.armor.skill2Name, '护盾');
+  assert.ok(Core.CHARACTERS.armor.skillCd > 0 && Core.CHARACTERS.armor.skill2Cd > 0);
 });
 test('小局 = 5 波 × 2 = 10 小兵、无 BOSS', () => {
   const c = Core.sanitizePveConfig({ id: 'small' });
@@ -41,9 +46,10 @@ test('大局 = 5 波 × 4 = 20 小兵、5 波一 BOSS', () => {
   assert.strictEqual(c.waves * c.perWave, 20);
   assert.strictEqual(c.bossEvery, 5);
 });
-test('材料掉落池为空（材料未做，BOSS 不会掉材料）', () => {
-  assert.strictEqual(Core.MATERIALS_ENABLED, false);
-  assert.strictEqual(Core.MATERIAL_DROP_POOL.length, 0);
+test('材料系统已开启：BOSS 25% 概率掉落「装甲」×1', () => {
+  assert.strictEqual(Core.MATERIALS_ENABLED, true);
+  assert.deepStrictEqual(Core.MATERIAL_DROP_POOL, ['装甲']);
+  assert.strictEqual(Core.MATERIAL_DROP_CHANCE, 0.25);
 });
 
 console.log('== 单机 PVE 小局 ==');
@@ -65,7 +71,7 @@ test('小局固定刷 10 小兵、无 BOSS、1 小兵 1 金币', () => {
 });
 
 console.log('== 单机 PVE 大局 ==');
-test('大局刷 20 小兵 + 1 BOSS；BOSS 掉 1 件装备；不掉材料', () => {
+test('大局刷 20 小兵 + 1 BOSS；BOSS 必掉 1 件装备，材料按 25% 判定且仅结算给归属者', () => {
   const sim = makePveSim({ id: 'big' }, { seed: 222 });
   let bossSpawnAtMinions = -1;
   const events = runSim(sim, 240, 1 / 30, (s) => {
@@ -84,12 +90,38 @@ test('大局刷 20 小兵 + 1 BOSS；BOSS 掉 1 件装备；不掉材料', () =>
   assert.ok(sim.drops[0].equip && sim.drops[0].equip.tplId);
   assert.ok(Core.RARITIES[sim.drops[0].equip.rarity]);
   assert.strictEqual(events.filter(e => e.type === 'drop').length, 1);
-  assert.strictEqual(events.filter(e => e.type === 'materialDrop').length, 0);
+  const matEvs = events.filter(e => e.type === 'materialDrop');
+  assert.ok(matEvs.length <= 1, '1 只 BOSS 最多掉 1 个材料');
+  if (matEvs.length) assert.strictEqual(matEvs[0].material, '装甲');
   const rew = sim.settlePve('local', 1);
   assert.strictEqual(rew.gold, 20);
   assert.strictEqual(rew.equips.length, 1);
   assert.strictEqual(rew.equips[0].tplId, sim.drops[0].equip.tplId);
-  assert.strictEqual(rew.materials.length, 0);
+  if (matEvs.length) assert.deepStrictEqual(rew.materials, [{ material: '装甲', amount: 1 }]);
+  else assert.deepStrictEqual(rew.materials, []);
+});
+test('BOSS 材料掉落判定：rng<0.25 掉「装甲」×1，否则不掉；整队结算合并、其他队伍不拿', () => {
+  const players = [
+    { id: 'local', charId: 'archer', owner: 'local' },
+    { id: 'a1', charId: 'armor', owner: 'local', companion: true, ai: true },
+    { id: 'other', charId: 'swordsman', owner: 'other' }
+  ];
+  const sim = makePveSim({ id: 'big' }, { seed: 50, players });
+  sim.drainEvents();
+  const boss = { x: 100, y: 100 };
+  sim.rng = () => 0.9; // 0.9 >= 0.25，不触发材料掉落
+  sim._bossLoot(boss, sim.players[0]);
+  assert.strictEqual(sim.materialsDropped.length, 0, 'rng=0.9 不应掉材料');
+  sim.rng = () => 0.1; // 0.1 < 0.25，触发掉材料
+  sim._bossLoot(boss, sim.players[0]);
+  assert.strictEqual(sim.materialsDropped.length, 1, 'rng=0.1 应掉 1 个材料');
+  assert.deepStrictEqual(sim.materialsDropped[0], { ownerId: 'local', material: '装甲', amount: 1 });
+  const evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'materialDrop' && e.ownerId === 'local' && e.material === '装甲' && e.amount === 1));
+  assert.deepStrictEqual(sim.settlePve('local', 0.2).materials, [{ material: '装甲', amount: 1 }], '联机 ×0.2 不缩减材料');
+  assert.deepStrictEqual(sim.settlePve('other', 1).materials, [], '其他玩家不应拿到归属 local 的材料');
+  sim.materialsDropped.push({ ownerId: 'a1', material: '装甲', amount: 1 });
+  assert.deepStrictEqual(sim.settlePve(['local', 'a1'], 1).materials, [{ material: '装甲', amount: 2 }], '整队结算应汇总主战与队友材料');
 });
 test('BOSS 必掉装备、且装备随机品质覆盖合法表', () => {
   const ids = new Set();
@@ -254,6 +286,49 @@ test('雪人技能2为原「极寒暴雪」：独立冷却、范围伤害与冻�
   assert.ok(p.skill2Timer > 8, '技能2应进入独立冷却');
   assert.strictEqual(p.skillTimer, 0, '技能2不应占用技能1冷却');
   assert.ok(enemy.slowTimer > 0 || !enemy.alive, '命中敌人应减速或击杀');
+});
+console.log('== v2.5 新角色：盔甲 ==');
+test('盔甲技能1「旋劈」：360° 范围伤害并击退，进入独立冷却', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 41, charId: 'armor' });
+  const p = sim.players[0];
+  const enemy = sim.enemies[0];
+  assert.strictEqual(p.charId, 'armor');
+  assert.strictEqual(p.shieldTimer, 0);
+  p.atk = 25; p.atkTimer = 99; // 禁用普攻，只验证技能
+  enemy.x = p.x + 72; enemy.y = p.y; enemy.hp = 500; enemy.maxHp = 500;
+  const hp0 = enemy.hp, ex0 = enemy.x, ey0 = enemy.y;
+  sim.setInput('local', { mx: 0, my: 0, skill: true });
+  sim.update(1 / 30);
+  const evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.charId === 'armor' && e.name === '旋劈'), '应释放旋劈');
+  assert.ok(evs.some(e => e.type === 'aoe' && e.kind === 'spin' && e.radius === 118), '应有 360° 旋劈范围特效');
+  assert.ok(enemy.hp < hp0, '范围内敌人应受到伤害');
+  assert.ok(hp0 - enemy.hp >= 35, '伤害应约 40，实际 ' + (hp0 - enemy.hp));
+  assert.ok(Math.hypot(enemy.x - ex0, enemy.y - ey0) > 8, '命中敌人应被击退');
+  assert.ok(p.skillTimer > 6, '旋劈应进入冷却');
+  assert.strictEqual(p.skill2Timer, 0, '旋劈不应占用技能2冷却');
+});
+test('盔甲技能2「护盾」：持续 5 秒、减伤 75%、独立冷却，5 秒后失效', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 42, charId: 'armor' });
+  const p = sim.players[0];
+  p.hp = 100000; p.maxHp = 100000; p.atk = 0; p.atkTimer = 99; p.range = 0;
+  sim.setInput('local', { mx: 0, my: 0, skill2: true });
+  sim.update(1 / 30);
+  const evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.charId === 'armor' && e.name === '护盾'), '应释放护盾');
+  assert.ok(evs.some(e => e.type === 'shield'), '应有护盾展开事件');
+  assert.ok(p.shieldTimer > 4.8, '护盾应持续约 5 秒');
+  assert.ok(p.skill2Timer > 10, '护盾应进入独立冷却');
+  assert.strictEqual(p.skillTimer, 0, '护盾不应占用技能1冷却');
+  assert.ok(sim.snapshot(false).players[0].shieldTimer > 4.8, '快照应同步护盾剩余时间');
+  const hp0 = p.hp;
+  sim._dealDamage(p, 100, null);
+  assert.strictEqual(hp0 - p.hp, 25, '护盾期间 100 伤害应减为 25（减伤 75%）');
+  for (let i = 0; i < 160; i++) { sim.update(1 / 30); sim.drainEvents(); }
+  assert.strictEqual(p.shieldTimer, 0, '5 秒后护盾应结束');
+  const hp1 = p.hp;
+  sim._dealDamage(p, 100, null);
+  assert.strictEqual(hp1 - p.hp, 100, '护盾结束后恢复全额伤害');
 });
 test('阵容：5 名角色同时出战且出生位置不重叠', () => {
   const players = [

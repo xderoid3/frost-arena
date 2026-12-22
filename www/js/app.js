@@ -10,7 +10,7 @@
   var SAVE_KEY = 'frost_arena_save_v1';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
   var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
-  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman'];
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor'];
   function totalMaterials(profile) {
     var t = 0, m = (profile && profile.materials) || {};
     for (var k in m) if (Object.prototype.hasOwnProperty.call(m, k)) t += (Number(m[k]) || 0);
@@ -30,7 +30,7 @@
       return {
         id: id, name: c.name, archetype: id, builtin: true,
         unlocked: (profile.unlocked || []).indexOf(id) >= 0,
-        cost: id === 'snowman' ? { gold: 100, materials: {} } : null
+        cost: id === 'snowman' ? { gold: 100, materials: {} } : (id === 'armor' ? { gold: 125, materials: { '装甲': 1 } } : null)
       };
     });
     (profile.customChars || []).forEach(function (cc) {
@@ -433,6 +433,8 @@
    * ============================================================ */
   function renderChips() {
     $('chipGold').textContent = save.gold;
+    var cm = $('chipMat');
+    if (cm) cm.textContent = '装甲 ' + (((save.materials || {})['装甲']) || 0);
   }
   function renderHero() {
     var sel = ensureSelection(); var c = sel.char; var st = statsFor(sel.archetype);
@@ -490,7 +492,7 @@
       var inLine = lineCount > 0;
       var actionHtml;
       if (locked) {
-        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : '解锁角色') + '</button></div>';
+        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : (r.id === 'armor' ? '125 金币 + 装甲×1 解锁' : '解锁角色')) + '</button></div>';
       } else {
         actionHtml = '<div class="char-action"><div class="char-action-row"><span class="char-lineup-tag">' + (isMain ? ('⭐ 主战' + (lineCount > 1 ? ' ×' + lineCount : '')) : (inLine ? '✅ 已上阵 ×' + lineCount : '未上阵')) + '</span>' +
           '<button class="btn btn-small btn-ice char-lineup-btn" data-lineup="' + esc(r.id) + '" type="button" title="再上阵一名（可重复，直到阵容上限）">上阵 +1</button></div></div>';
@@ -733,7 +735,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.4.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.5.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -769,6 +771,8 @@
       else if (ev.type === 'waveClear') { if (ev.nextIn) battleToast('第 ' + ev.wave + ' 波清空', '', 900); }
       else if (ev.type === 'bossSpawn') { battleToast('👑 BOSS 登场 · 冰霜巨像', 'boss', 2400); SFX('boss'); }
       else if (ev.type === 'drop') { battleToast('✨ 掉落装备：' + (ev.equip && ev.equip.name || '装备') + (online ? '（结算时 20% 保留）' : ''), 'gold', 2300); SFX('coin'); }
+      else if (ev.type === 'materialDrop') { battleToast('🧩 材料掉落：' + (ev.material || '装甲') + ' ×' + (ev.amount || 1), 'gold', 2300); SFX('coin'); }
+      else if (ev.type === 'shield') { battleToast('🛡 护盾展开 · 5 秒内减伤 75%', '', 1500); SFX('skill'); }
       else if (ev.type === 'pvpKill') {
         if (ev.killer === b.myId) { battleToast('你击败了对手！', 'gold', 1300); SFX('coin'); }
         else if (ev.victim === b.myId) { battleToast('你被击败了，即将复活…', 'warn', 1500); SFX('hit'); }
@@ -854,6 +858,13 @@
 
   function applyRewardToSave(reward, reason) {
     save.gold = Math.max(0, (save.gold || 0) + (reward.gold || 0));
+    // 材料入账（BOSS 25% 掉落「装甲」等）
+    if (!save.materials || typeof save.materials !== 'object') save.materials = {};
+    (reward.materials || []).forEach(function (m) {
+      var name = m && m.material; var amt = Math.max(0, Math.floor(Number(m && m.amount) || 0));
+      if (!name || !amt) return;
+      save.materials[name] = Math.max(0, Math.floor(Number(save.materials[name]) || 0)) + amt;
+    });
     var newItems = [];
     (reward.equips || []).forEach(function (eq) {
       var item = {
@@ -1914,6 +1925,15 @@
         math = '<div class="settle-math">单机 PVE 奖励全额结算（×1）：1 小兵 = 1 金币；击杀、阵亡或主动退出都会保留已获得的奖励。</div>';
       }
     }
+    var mats = reward.materials || [];
+    var matHtml;
+    if (mats.length) {
+      matHtml = mats.map(function (mm) {
+        return '<div class="reward-item"><span class="reward-val" style="color:#9fe8ff">+' + (mm.amount || 1) + ' ' + esc(mm.material || '装甲') + '</span><span style="font-size:11.5px;color:var(--muted)">已放入材料，可用于解锁「盔甲」</span></div>';
+      }).join('');
+    } else {
+      matHtml = '<span class="reward-val dim">' + ((reward.bossKills || 0) > 0 ? '本局 BOSS 未掉落（25% 概率掉「装甲」×1）' : '未击败 BOSS，无材料掉落') + '</span>';
+    }
     var auto = (o.newItems && o.newItems.length) ? '<p class="settle-note">新装备已放入背包，若评分更高已自动装备（可在主页「背包与装备」切换）。</p>' : '';
     var html =
       '<div class="settle-hero">' +
@@ -1925,7 +1945,7 @@
       '<div class="settle-rewards">' +
         '<div class="reward-row"><div class="reward-ico">🪙</div><div class="reward-main"><div class="reward-label">金币（1 小兵 = 1 金币' + (reward.rebirthMult && reward.rebirthMult > 1 ? ' · 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) : '') + '）</div><div class="reward-val gold">+' + (reward.gold || 0) + ' 金币</div></div></div>' +
         '<div class="reward-row"><div class="reward-ico">⚔️</div><div class="reward-main"><div class="reward-label">BOSS 装备</div>' + equipHtml + '</div></div>' +
-        '<div class="reward-row"><div class="reward-ico">🧊</div><div class="reward-main"><div class="reward-label">BOSS 材料</div><span class="reward-val dim">+0（材料系统未开放，掉落池为空）</span></div></div>' +
+        '<div class="reward-row"><div class="reward-ico">🧩</div><div class="reward-main"><div class="reward-label">BOSS 材料（25% 概率掉「装甲」×1）</div>' + matHtml + '</div></div>' +
       '</div>' + math + auto +
       '<div class="modal-actions"><button class="btn btn-primary btn-xl" id="settleOkBtn" type="button">收下奖励并返回主页</button></div>';
     openModal(html, { backdrop: false, onEscape: function () {} });
@@ -1972,8 +1992,11 @@
     var eq = equippedItem();
     var items = save.equipment.slice().sort(function (a, b) { return Core.equipScore(b) - Core.equipScore(a); });
     var html = '<div class="modal-head"><div><h3>🎒 背包与装备</h3><p>装备加成会带入单机与联机对局（服务器按装备模板重新计算）</p></div><button class="modal-close" data-modal-close type="button">✕</button></div>';
+    var matKeys = Object.keys(save.materials || {});
+    var matTotal = 0; matKeys.forEach(function (k) { matTotal += Math.max(0, Number(save.materials[k]) || 0); });
     html += '<div class="inv-meta">' +
       '<div class="ms-item">金币<b>' + save.gold + '</b></div>' +
+      '<div class="ms-item">装甲<b>' + ((save.materials || {})['装甲'] || 0) + ' 个</b></div>' +
       '<div class="ms-item">装备<b>' + save.equipment.length + ' 件</b></div>' +
       '<div class="ms-item">胜场<b>' + (save.stats.pveWins || 0) + ' PVE / ' + (save.stats.pvpWins || 0) + ' PVP</b></div>' +
       '</div>';
@@ -1990,6 +2013,14 @@
           '<div class="inv-stats">' + esc(statPills(it.stats).join(' · ')) + '</div></div>' +
           '<button class="btn btn-small ' + (isEq ? 'btn-ghost' : 'btn-primary') + '" data-equip="' + esc(it.uid) + '" type="button" ' + (isEq ? 'disabled' : '') + '>' + (isEq ? '已装备' : '装备') + '</button>' +
           '</div>';
+      }).join('') + '</div>';
+    }
+    html += '<div class="inv-section-title">🧩 材料（击败 BOSS 有 25% 概率掉落「装甲」×1）</div>';
+    if (!matKeys.length) {
+      html += '<div class="inv-empty">还没有材料。<br>去「大局」或「无尽」击败 BOSS 有 25% 概率掉落「装甲」×1；收集 125 金币 + 装甲×1 即可解锁角色「盔甲」。</div>';
+    } else {
+      html += '<div class="inv-list">' + matKeys.map(function (k) {
+        return '<div class="inv-item"><div class="inv-ico">🧩</div><div class="inv-main"><div class="inv-name">' + esc(k) + '<span class="inv-tag" style="color:#9fe8ff">材料</span></div><div class="inv-stats">BOSS 掉落（25%）' + (k === '装甲' ? ' · 解锁「盔甲」需要 装甲×1 + 125 金币' : '') + '</div></div><div class="reward-val" style="color:#9fe8ff">×' + save.materials[k] + '</div></div>';
       }).join('') + '</div>';
     }
     html += '<div class="modal-actions"><button class="btn btn-ghost" data-modal-close type="button">关闭</button></div>';
@@ -2034,18 +2065,20 @@
         '<li><b>小局</b>：5 波 × 2 = 10 小兵，没有 BOSS。</li>' +
         '<li><b>大局</b>：5 波 × 4 = 20 小兵，第 5 波后 1 只 BOSS，BOSS 必掉 1 件装备。</li>' +
         '<li><b>无尽·高局</b>（新存档默认）：无限波次，每 5 波 1 只 BOSS，强度持续提升，不会自动通关。</li>' +
-        '<li>1 小兵 = 1 金币；BOSS 掉装备；材料系统暂未开放掉落。</li>' +
+        '<li>1 小兵 = 1 金币；BOSS 必掉 1 件装备，另有 25% 概率掉落「装甲」×1（用于解锁「盔甲」）。</li>' +
         '<li>主页「🔥 重生」：首次 500 金币、之后每次 +500，并把当前金币清零；每次重生让金币倍率 +0.5×，无上限。</li>' +
         '</ul>'
     },
     {
       icon: '❄️',
-      title: '角色与雪人双技能',
+      title: '角色与双技能',
       html: '<ul>' +
         '<li>免费角色：弓箭手（远程）、剑士（均衡）、前锋（近战突击）。</li>' +
-        '<li>雪人：100 金币解锁，拥有两个独立冷却的技能。</li>' +
-        '<li><b>技能 1「雪球狂砸」</b>：持续 5 秒，每秒 2 发共 10 发雪球，自动砸向周围敌人。</li>' +
-        '<li><b>技能 2「极寒暴雪」</b>：召唤暴雪，持续伤害并减速冻结范围内的敌人。</li>' +
+        '<li>雪人：100 金币解锁；盔甲：125 金币 + 装甲×1 解锁（装甲由 BOSS 25% 掉落）。</li>' +
+        '<li><b>雪人技能 1「雪球狂砸」</b>：持续 5 秒，每秒 2 发共 10 发雪球，自动砸向周围敌人。</li>' +
+        '<li><b>雪人技能 2「极寒暴雪」</b>：召唤暴雪，持续伤害并减速冻结范围内的敌人。</li>' +
+        '<li><b>盔甲技能 1「旋劈」</b>：360° 旋转劈砍周围所有敌人并击退（半径 118）。</li>' +
+        '<li><b>盔甲技能 2「护盾」</b>：展开护盾持续 5 秒，期间受到的伤害降低 75%。</li>' +
         '</ul>'
     },
     {
@@ -2338,7 +2371,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.4.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.5.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();

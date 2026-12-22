@@ -44,10 +44,19 @@
       desc: '100 金币解锁 · 双技能控场：雪球狂砸 + 极寒暴雪。',
       skillDesc: '持续 5 秒在周围凝聚雪球，每秒 2 发自动砸向最近敌人（每发 10 点伤害并减速）。',
       skill2Desc: '在目标处引发暴雪（半径 130），造成 26 点伤害并冻结 1.1 秒。'
+    },
+    armor: {
+      id: 'armor', name: '盔甲', title: '寒铁重卫', role: '重装', free: false,
+      color: '#b7c7d6', accent: '#3e5368', hp: 205, speed: 164, atk: 25, atkCd: 0.72, range: 90,
+      skillName: '旋劈', skillCd: 8,
+      skill2Name: '护盾', skill2Cd: 12,
+      desc: '125 金币 + 装甲×1 解锁 · 重装双技能：旋劈 + 护盾。',
+      skillDesc: '旋转劈砍周围所有敌人，造成 40 点伤害并击退（半径 118）。',
+      skill2Desc: '展开护盾持续 5 秒，期间受到的伤害降低 75%。'
     }
   };
-  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman'];
-  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman'];
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor'];
+  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor'];
 
   /* ---------- 装备 ---------- */
   var RARITIES = {
@@ -74,9 +83,10 @@
   var EQUIP_MAP = {};
   EQUIPMENT.forEach(function (e) { EQUIP_MAP[e.id] = e; });
 
-  /* 材料系统尚未开放：BOSS 材料掉落池为空 → 永远不会掉材料 */
-  var MATERIAL_DROP_POOL = [];
-  var MATERIALS_ENABLED = false;
+  /* 材料系统：BOSS 死亡时 25% 概率掉落「装甲」×1（用于解锁角色「盔甲」） */
+  var MATERIAL_DROP_POOL = ['装甲'];
+  var MATERIAL_DROP_CHANCE = 0.25;
+  var MATERIALS_ENABLED = true;
 
   /* ---------- PVE 预设 ---------- */
   var PVE_PRESETS = {
@@ -258,7 +268,7 @@
       skillCd: c.skillCd, skillTimer: 0, skill2Cd: c.skill2Cd || 0, skill2Timer: 0,
       cdMul: 1 - Math.min(0.4, b.cdrPct),
       facing: 0, vx: 0, vy: 0,
-      slowTimer: 0, slowMul: 0, stunTimer: 0, respawnTimer: 0,
+      slowTimer: 0, slowMul: 0, stunTimer: 0, respawnTimer: 0, shieldTimer: 0,
       dashTimer: 0, dashVx: 0, dashVy: 0, dashHit: null,
       hitFlash: 0, kills: 0, deaths: 0, damageDealt: 0,
       input: { mx: 0, my: 0 }, skillQueued: false, skill2Queued: false,
@@ -356,6 +366,8 @@
     if (target.kind === 'player' && !target.alive) return;
     if ((target.kind === 'minion' || target.kind === 'boss') && !target.alive) return;
     var dmg = Math.max(1, Math.round(amount));
+    // 盔甲技能2「护盾」：持续期间受到的伤害降低 75%
+    if (target.kind === 'player' && target.shieldTimer > 0) dmg = Math.max(1, Math.round(dmg * 0.25));
     target.hp -= dmg;
     target.hitFlash = 0.12;
     if (source && source.kind === 'player') source.damageDealt += dmg;
@@ -429,13 +441,13 @@
     var drop = { ownerId: owner.id, equip: eq, from: 'boss', x: boss.x, y: boss.y };
     this.drops.push(drop);
     this.events.push({ type: 'drop', x: Math.round(boss.x), y: Math.round(boss.y), ownerId: owner.id, equip: eq });
-    // 材料掉落：材料系统没做 → 掉落池为空 → 不会掉落
+    // 材料掉落：BOSS 死亡时 25% 概率随机掉 1 个材料（当前掉落池：装甲）
     if (MATERIALS_ENABLED && MATERIAL_DROP_POOL.length > 0) {
-      if (this.rng() < 0.75) {
+      if (this.rng() < MATERIAL_DROP_CHANCE) {
         var mid = MATERIAL_DROP_POOL[Math.floor(this.rng() * MATERIAL_DROP_POOL.length)];
         var m = { ownerId: owner.id, material: mid, amount: 1 };
         this.materialsDropped.push(m);
-        this.events.push({ type: 'materialDrop', ownerId: owner.id, material: mid, amount: 1 });
+        this.events.push({ type: 'materialDrop', ownerId: owner.id, material: mid, amount: 1, x: Math.round(boss.x), y: Math.round(boss.y) });
       }
     }
   };
@@ -613,6 +625,24 @@
       p.dashHit = {};
       p.stunTimer = 0;
       this.events.push({ type: 'dash', x: p.x, y: p.y, angle: ang });
+    } else if (p.charId === 'armor') {
+      // 旋劈：360° 旋转劈砍周围所有敌人，造成伤害并击退
+      var spinRadius = 118;
+      var spinTargets = this.mode === 'pvp' ? this.players : this.enemies;
+      for (var k = 0; k < spinTargets.length; k++) {
+        var st = spinTargets[k];
+        if (st === p || !st.alive || st.left) continue;
+        if (this.mode === 'pvp' && st.team === p.team) continue;
+        if (dist(p.x, p.y, st.x, st.y) <= spinRadius + st.r) {
+          this._dealDamage(st, p.atk * (40 / 25), p);
+          if (st.alive) {
+            var sa = Math.atan2(st.y - p.y, st.x - p.x);
+            st.x = clamp(st.x + Math.cos(sa) * 24, st.r, WORLD.w - st.r);
+            st.y = clamp(st.y + Math.sin(sa) * 24, st.r, WORLD.h - st.r);
+          }
+        }
+      }
+      this.events.push({ type: 'aoe', x: p.x, y: p.y, radius: spinRadius, kind: 'spin' });
     }
   };
 
@@ -643,13 +673,22 @@
     this.events.push({ type: 'shoot', x: p.x, y: p.y, angle: ang, kind: 'snowball' });
   };
 
-  /* 雪人技能2：极寒暴雪（原技能） */
+  /* 技能2：雪人「极寒暴雪」；盔甲「护盾」（5 秒减伤 75%） */
   FrostSim.prototype._doSkill2 = function (p, near) {
-    var c = CHARACTERS[p.charId] || CHARACTERS.snowman;
-    if (p.charId !== 'snowman') return;
-    p.skill2Timer = c.skill2Cd * p.cdMul;
+    var c = CHARACTERS[p.charId];
+    if (!c || !c.skill2Name) return;
     var target = near ? near.target : null;
     var ang = target ? Math.atan2(target.y - p.y, target.x - p.x) : p.facing;
+    if (p.charId === 'armor') {
+      p.skill2Timer = c.skill2Cd * p.cdMul;
+      p.shieldTimer = 5.0;
+      p.facing = ang;
+      this.events.push({ type: 'skill', x: p.x, y: p.y, charId: 'armor', name: c.skill2Name, angle: ang });
+      this.events.push({ type: 'shield', id: p.id, x: Math.round(p.x), y: Math.round(p.y), duration: 5 });
+      return;
+    }
+    if (p.charId !== 'snowman') return;
+    p.skill2Timer = c.skill2Cd * p.cdMul;
     p.facing = ang;
     this.events.push({ type: 'skill', x: p.x, y: p.y, charId: 'snowman', name: c.skill2Name, angle: ang });
     var tc = target ? { x: target.x, y: target.y } : { x: p.x + Math.cos(ang) * 120, y: p.y + Math.sin(ang) * 120 };
@@ -694,6 +733,9 @@
         if (p.charId === 'snowman') {
           if (p.skill2Timer <= 0 && d < c.range + 40) p.skill2Queued = true;
           if (p.skillTimer <= 0 && d < 310 && !p.barrage) p.skillQueued = true;
+        } else if (p.charId === 'armor') {
+          if (p.skill2Timer <= 0 && (p.hp < p.maxHp * 0.85 || d < 165)) p.skill2Queued = true;
+          if (p.skillTimer <= 0 && d < 165) p.skillQueued = true;
         } else if (p.skillTimer <= 0) {
           if (d < c.range + 46) p.skillQueued = true;
         }
@@ -765,7 +807,7 @@
           p.respawnTimer -= dt;
           if (p.respawnTimer <= 0 && this.status === 'running') {
             p.alive = true; p.hp = p.maxHp; p.x = p.spawnX; p.y = p.spawnY;
-            p.atkTimer = 0; p.skillTimer = 0; p.skill2Timer = 0; p.barrage = null; p.stunTimer = 0; p.slowTimer = 0;
+            p.atkTimer = 0; p.skillTimer = 0; p.skill2Timer = 0; p.shieldTimer = 0; p.barrage = null; p.stunTimer = 0; p.slowTimer = 0;
             p.dashTimer = 0; p.vx = 0; p.vy = 0; p.respawnTimer = 0;
             p.facing = p.team === 0 ? 0 : Math.PI;
             this.events.push({ type: 'respawn', id: p.id, x: p.x, y: p.y });
@@ -776,6 +818,7 @@
       if (p.atkTimer > 0) p.atkTimer = Math.max(0, p.atkTimer - dt);
       if (p.skillTimer > 0) p.skillTimer = Math.max(0, p.skillTimer - dt);
       if (p.skill2Timer > 0) p.skill2Timer = Math.max(0, p.skill2Timer - dt);
+      if (p.shieldTimer > 0) p.shieldTimer = Math.max(0, p.shieldTimer - dt);
       if (p.barrage) {
         p.barrage.t -= dt;
         p.barrage.acc += dt;
@@ -852,7 +895,8 @@
       }
       if (p.skill2Queued) {
         p.skill2Queued = false;
-        if (!stunned && p.charId === 'snowman' && p.skill2Timer <= 0) this._doSkill2(p, near);
+        var c2 = CHARACTERS[p.charId];
+        if (!stunned && c2 && c2.skill2Name && p.skill2Timer <= 0) this._doSkill2(p, near);
       }
     }
   };
@@ -1085,13 +1129,20 @@
       var keep = mul >= 1 ? true : (((rng || Math.random)()) < mul);
       if (keep) equips.push(owned[i].equip);
     }
+    var ownedMats = this.materialsDropped.filter(function (m) { return ids.indexOf(m.ownerId) >= 0; });
+    var matMap = {}, matOrder = [];
+    ownedMats.forEach(function (m) {
+      if (!matMap[m.material]) { matMap[m.material] = 0; matOrder.push(m.material); }
+      matMap[m.material] += (m.amount || 1);
+    });
+    var materials = matOrder.map(function (name) { return { material: name, amount: matMap[name] }; });
     return {
       baseGold: baseGold,
       multiplier: mul,
       gold: gold,
       equips: equips,
-      materials: [], // 材料系统未开放
-      materialsDropped: [],
+      materials: materials,
+      materialsDropped: ownedMats,
       minionKills: this.minionKills,
       bossKills: this.bossKills,
       totalMinions: this.pveConfig ? (this.pveConfig.infinite ? 0 : this.pveConfig.waves * this.pveConfig.perWave) : 0,
@@ -1112,6 +1163,7 @@
         skillCd: CHARACTERS[p.charId].skillCd * p.cdMul,
         skill2Timer: Math.round(p.skill2Timer * 100) / 100,
         skill2Cd: (CHARACTERS[p.charId].skill2Cd || 0) * p.cdMul,
+        shieldTimer: Math.round((p.shieldTimer || 0) * 100) / 100,
         barrage: p.barrage ? Math.round(p.barrage.t * 100) / 100 : 0,
         owner: p.owner || p.id, companion: !!p.companion,
         stunTimer: Math.round(p.stunTimer * 100) / 100,
@@ -1168,6 +1220,7 @@
     EQUIP_MAP: EQUIP_MAP,
     MATERIALS_ENABLED: MATERIALS_ENABLED,
     MATERIAL_DROP_POOL: MATERIAL_DROP_POOL,
+    MATERIAL_DROP_CHANCE: MATERIAL_DROP_CHANCE,
     PVE_PRESETS: PVE_PRESETS,
     FrostSim: FrostSim,
     makeRng: makeRng,

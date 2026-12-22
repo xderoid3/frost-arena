@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""雪境乱斗 v2.1 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
+"""雪境乱斗 v2.5 前端端到端冒烟测试（Playwright + Chromium 无头）
+覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / BOSS 25% 材料掉落 / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
 import re, sys, time
 from playwright.sync_api import sync_playwright
@@ -45,14 +45,14 @@ with sync_playwright() as p:
     check("摇杆" in page.locator("#modalCard").inner_text() and "退出并结算" in page.locator("#modalCard").inner_text() and "2×" in page.locator("#modalCard").inner_text(), "教程第 1 步：操作 / 结算 / 2 倍速说明")
     check(page.locator("#tutPrev").is_disabled(), "第 1 步「上一步」禁用")
     check(page.locator("#consoleInput").count() == 0 and page.locator("#consoleLog").count() == 0 and page.locator("#consoleForm").count() == 0, "对话框输入/日志/表单已移除")
-    check(page.locator("#chipMats").count() == 0 and page.locator("#chipSlash").count() == 0, "材料与 \\数资源入口已移除")
+    check(page.locator("#chipMat").count() == 1 and page.locator("#chipMat").inner_text().strip() == "装甲 0" and page.locator("#chipSlash").count() == 0, "顶部显示装甲材料数量，\\数指令入口已移除")
     check(page.locator(".quick-chips").count() == 0, "指令快捷按钮已移除")
     page.click("#tutNext"); page.wait_for_timeout(150)
     check(page.locator("#tutStepLabel").inner_text() == "第 2 / 6 步" and "上限 ∞" in page.locator("#modalCard").inner_text() and "上阵 +1" in page.locator("#modalCard").inner_text(), "教程第 2 步：无限阵容 / 重复上阵 / 每次 +100")
     page.click("#tutNext"); page.wait_for_timeout(150)
-    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "重生" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽模式与重生奖励")
+    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "重生" in page.locator("#modalCard").inner_text() and "25%" in page.locator("#modalCard").inner_text() and "装甲" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽模式、重生奖励与 BOSS 25% 掉装甲")
     page.click("#tutNext"); page.wait_for_timeout(150)
-    check("雪球狂砸" in page.locator("#modalCard").inner_text() and "5 秒" in page.locator("#modalCard").inner_text() and "极寒暴雪" in page.locator("#modalCard").inner_text(), "教程第 4 步：雪人双技能")
+    check("雪球狂砸" in page.locator("#modalCard").inner_text() and "5 秒" in page.locator("#modalCard").inner_text() and "极寒暴雪" in page.locator("#modalCard").inner_text() and "盔甲" in page.locator("#modalCard").inner_text() and "旋劈" in page.locator("#modalCard").inner_text() and "护盾" in page.locator("#modalCard").inner_text() and "75%" in page.locator("#modalCard").inner_text(), "教程第 4 步：雪人与盔甲双技能")
     page.click("#tutNext"); page.wait_for_timeout(150)
     check("装备" in page.locator("#modalCard").inner_text() and "BOSS" in page.locator("#modalCard").inner_text(), "教程第 5 步：BOSS 装备与背包")
     page.click("#tutNext"); page.wait_for_timeout(150)
@@ -67,12 +67,13 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.4.0", "页脚版本 v2.4.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.5.0", "页脚版本 v2.5.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
-    check(page.locator("#roster .char-card").count() == 4, "首页角色卡 = 4（弓箭手/剑士/前锋/雪人）")
+    check(page.locator("#roster .char-card").count() == 5, "首页角色卡 = 5（弓箭手/剑士/前锋/雪人/盔甲）")
     check(page.locator("#roster .char-card.selected").count() == 1, "默认选中 1 个主战角色")
-    check(page.locator("#roster .char-card.locked").count() == 1, "雪人初始为锁定状态")
+    check(page.locator("#roster .char-card.locked").count() == 2, "雪人与盔甲初始为锁定状态")
+    check("金币125 + 装甲1" in page.locator('#roster .char-card[data-id="armor"] .char-cost').inner_text() and "125 金币 + 装甲×1 解锁" in page.locator('#roster .char-card[data-id="armor"] .char-unlock-btn').inner_text(), "盔甲卡显示解锁条件：125 金币 + 装甲×1")
     check(page.locator("#heroName").inner_text() == "弓箭手", "英雄预览显示弓箭手")
     check(page.locator("#lineupCount").inner_text() == "1/2", "默认阵容容量 2，当前 1/2")
     check(page.locator("#lineupChips .lineup-chip.main").count() == 1, "阵容面板显示 1 名主战")
@@ -226,7 +227,8 @@ with sync_playwright() as p:
 
     print("== 背包弹窗 ==")
     page.click("#btnOpenBag"); page.wait_for_timeout(280)
-    check("背包与装备" in page.locator("#modalCard").inner_text(), "背包弹窗可打开")
+    inv_text = page.locator("#modalCard").inner_text()
+    check("背包与装备" in inv_text and "材料" in inv_text and "装甲" in inv_text and "25%" in inv_text, "背包弹窗可打开并显示材料与 25% 掉率说明")
     page.keyboard.press("Escape"); page.wait_for_timeout(180)
     check(not page.locator("#modalRoot").is_visible(), "Escape 关闭背包弹窗")
 
@@ -347,6 +349,78 @@ with sync_playwright() as p:
     check(queued, "单人排队等待中：" + page.locator("#modalCard").inner_text().replace("\n", " / ")[:60])
     page.click("#mwCancelBtn"); page.wait_for_timeout(350)
     check(not page.locator("#modalRoot").is_visible(), "取消匹配关闭弹窗")
+
+    print("== 新角色盔甲：125 金币 + 装甲×1 解锁 / 双技能 / 材料界面 ==")
+    ctx3 = browser.new_context(viewport={"width": 420, "height": 900})
+    page3 = ctx3.new_page(); hook(page3, "C")
+    page3.goto(BASE, wait_until="load"); page3.wait_for_timeout(800)
+    if page3.locator("#modalRoot").is_visible():
+        page3.click("#modalCard [data-modal-close]"); page3.wait_for_timeout(200)
+    def p3_set(**kw):
+        page3.evaluate("(kw) => { const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}'); Object.assign(s, kw); localStorage.setItem(k, JSON.stringify(s)); }", kw)
+        page3.reload(wait_until="load"); page3.wait_for_timeout(650)
+    p3_set(tutorialSeen=True, gold=125, materials={}, unlocked=["archer", "swordsman", "vanguard"], selectedChar="archer", lineup=["archer"], lineupBought=0, rebirths=0)
+    check(page3.locator("#roster .char-card").count() == 5 and page3.locator("#roster .char-card.locked").count() == 2, "新存档 5 角色卡 / 2 个锁定")
+    page3.click('#roster .char-card[data-id="armor"] .char-unlock-btn'); page3.wait_for_timeout(260)
+    check("解锁失败" in page3.locator("#toastRoot").inner_text() and "装甲还差 1" in page3.locator("#toastRoot").inner_text(), "材料不足时拦截盔甲解锁：" + page3.locator("#toastRoot").inner_text())
+    check("locked" in page3.locator('#roster .char-card[data-id="armor"]').get_attribute("class") and page3.locator("#chipGold").inner_text() == "125", "材料不足不扣金币、盔甲保持锁定")
+    p3_set(gold=125, materials={"装甲": 1}, unlocked=["archer", "swordsman", "vanguard"], selectedChar="archer", lineup=["archer"])
+    check(page3.locator("#chipMat").inner_text().strip() == "装甲 1", "顶部装甲材料数量实时显示：装甲 1")
+    page3.click("#btnOpenBag"); page3.wait_for_timeout(260)
+    bag3 = page3.locator("#modalCard").inner_text()
+    check("装甲" in bag3 and "×1" in bag3 and "25%" in bag3 and "解锁「盔甲」" in bag3, "背包显示装甲 ×1 与解锁用途")
+    page3.keyboard.press("Escape"); page3.wait_for_timeout(180)
+    page3.click('#roster .char-card[data-id="armor"] .char-unlock-btn'); page3.wait_for_timeout(320)
+    check(page3.locator("#heroName").inner_text() == "盔甲", "125 金币 + 装甲×1 解锁盔甲并设为主战")
+    check(page3.locator("#chipGold").inner_text() == "0" and page3.locator("#chipMat").inner_text().strip() == "装甲 0", "解锁扣除 125 金币与 1 个装甲")
+    check(page3.locator("#heroSkillName").inner_text() == "旋劈" and page3.locator("#heroSkill2Name").inner_text() == "护盾" and page3.locator("#heroSkill2Box").is_visible(), "盔甲英雄卡显示双技能：旋劈 / 护盾")
+    check("118" in page3.locator("#heroSkillDesc").inner_text() and "75%" in page3.locator("#heroSkill2Desc").inner_text() and "5 秒" in page3.locator("#heroSkill2Desc").inner_text(), "盔甲技能说明：旋劈范围 118 / 护盾 5 秒减伤 75%")
+    check(page3.locator("#lineupCount").inner_text() == "2/2" and page3.locator("#roster .char-card.locked").count() == 1, "解锁后自动上阵 2/2，仅剩雪人锁定")
+    page3.click('.mode-card[data-mode="small"]'); page3.wait_for_timeout(150)
+    page3.click("#btnStartPve"); page3.wait_for_timeout(500)
+    check(in_battle(page3) and "单机 PVE" in page3.locator("#battleTitle").inner_text(), "盔甲进入单机 PVE 战斗")
+    check(page3.locator("#skillBtnName").inner_text() == "旋劈" and page3.locator("#skillBtnName2").inner_text() == "护盾" and page3.locator("#btnSkill2").is_visible(), "战斗界面显示盔甲双技能按钮：旋劈 / 护盾")
+    page3.dispatch_event("#btnSkill2", "pointerdown"); page3.wait_for_timeout(380)
+    check("就绪" not in page3.locator("#skillCdText2").inner_text(), "点击护盾进入冷却：" + page3.locator("#skillCdText2").inner_text())
+    check("护盾" in page3.locator("#battleToast").inner_text() or "减伤" in page3.locator("#battleToast").inner_text(), "护盾释放战斗提示：" + page3.locator("#battleToast").inner_text())
+    page3.dispatch_event("#btnSkill", "pointerdown"); page3.wait_for_timeout(380)
+    check("就绪" not in page3.locator("#skillCdText").inner_text(), "点击旋劈进入冷却：" + page3.locator("#skillCdText").inner_text())
+    page3.click("#btnExitBattle"); page3.wait_for_timeout(260)
+    check("退出并结算" in page3.locator("#modalCard").inner_text(), "盔甲对局可主动退出并结算")
+    page3.click("#confirmOkBtn"); page3.wait_for_timeout(400)
+    settle3 = page3.locator("#modalCard").inner_text()
+    check("BOSS 材料" in settle3 and "25%" in settle3 and "未击败 BOSS，无材料掉落" in settle3, "小局无 BOSS 时结算显示未掉落（25% 概率掉装甲）")
+    page3.click("#settleOkBtn"); page3.wait_for_timeout(450)
+    check(page3.locator("#app").is_visible() and page3.locator("#chipMat").inner_text().strip() == "装甲 0", "无掉落结算后返回主页，装甲仍为 0")
+
+    print("== 确定性大局实战：6 盔甲击败 BOSS 掉「装甲」并结算入账 ==")
+    ctx4 = browser.new_context(viewport={"width": 420, "height": 900})
+    ctx4.add_init_script("Date.now = () => 1003; Math.random = () => 0;")  # 固定 Core.makeSeed() = 1003（6 盔甲大局必胜且 BOSS 掉装甲）
+    page4 = ctx4.new_page(); hook(page4, "D")
+    page4.goto(BASE, wait_until="load"); page4.wait_for_timeout(800)
+    if page4.locator("#modalRoot").is_visible():
+        page4.click("#modalCard [data-modal-close]"); page4.wait_for_timeout(200)
+    page4.evaluate("""() => {
+      const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}');
+      Object.assign(s, { tutorialSeen:true, gold:0, materials:{}, unlocked:['archer','swordsman','vanguard','armor'],
+        selectedChar:'armor', lineup:['armor','armor','armor','armor','armor','armor'], lineupBought:4, pveMode:'big',
+        rebirths:0, equipment:[], equipped:null, speed2x:false });
+      localStorage.setItem(k, JSON.stringify(s));
+    }""")
+    page4.reload(wait_until="load"); page4.wait_for_timeout(650)
+    check(page4.locator("#lineupCount").inner_text() == "6/6" and page4.locator("#heroName").inner_text() == "盔甲", "准备 6 盔甲阵容挑战大局")
+    page4.click("#btnStartPve"); page4.wait_for_timeout(450)
+    check(in_battle(page4) and "大局" in page4.locator("#battleTitle").inner_text(), "进入单机大局 PVE（6 盔甲）：" + page4.locator("#battleTitle").inner_text())
+    page4.click("#btnSpeed"); page4.wait_for_timeout(100)
+    won = wait_for(page4, lambda pg: pg.locator("#settleOkBtn").count() > 0, timeout=70000)
+    t4 = page4.locator("#modalCard").inner_text() if won else ""
+    check(won and ("通关成功" in t4 or "BOSS 已倒下" in t4), "6 盔甲自动通关大局并弹出结算：" + t4.replace("\n", " / ")[:100])
+    check("+1 装甲" in t4 and "已放入材料" in t4 and "25%" in t4, "结算弹窗展示 BOSS 掉落的 +1 装甲：" + t4.replace("\n", " / ")[:160])
+    if won:
+        page4.click("#settleOkBtn"); page4.wait_for_timeout(500)
+        check(page4.locator("#app").is_visible() and page4.locator("#chipMat").inner_text().strip() == "装甲 1", "结算后装甲入账：顶部显示 装甲 1")
+        page4.click("#btnOpenBag"); page4.wait_for_timeout(260)
+        check("装甲" in page4.locator("#modalCard").inner_text() and "×1" in page4.locator("#modalCard").inner_text(), "背包显示结算获得的装甲 ×1")
 
     page.screenshot(path="/tmp/frost_home_v2.png", full_page=False)
     browser.close()
