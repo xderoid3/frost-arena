@@ -635,6 +635,8 @@
     keyState = {}; joy.active = false;
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
+    var fv = $('footerVer');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.1');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -2133,6 +2135,8 @@
       if (battle && battle.type === 'single') autoPauseCheck(battle);
     });
 
+    var fv = $('footerVer');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.1');
     renderHome();
     startHomeAnim();
     checkServerStatus();
