@@ -1,11 +1,11 @@
-# 雪境乱斗 · Frost Arena ❄ v2.0.0
+# 雪境乱斗 · Frost Arena ❄ v2.0.1
 
 一款以冰雪竞技场为舞台的轻量动作肉鸽游戏：**单机 PVE（小局 / 大局 / 无尽·高局）、联机自定义 PVE（奖励 ×0.2）、1v1 随机匹配 PVP、最多 5 人出战阵容**，网页与安卓 APK 共用同一套前端。
 
 | 入口 | 地址 |
 |---|---|
 | 🌐 在线游玩（GitHub Pages） | https://xderoid3.github.io/frost-arena/ |
-| 📦 安卓 APK（v2.0.0） | [GitHub Releases 下载](https://github.com/xderoid3/frost-arena/releases/download/v2.0.0/frost-arena-v2.0.0.apk)（`dist/frost-arena-v2.0.0.apk`） |
+| 📦 安卓 APK（v2.0.1） | [GitHub Releases 下载](https://github.com/xderoid3/frost-arena/releases/download/v2.0.1/frost-arena-v2.0.1.apk)（`dist/frost-arena-v2.0.1.apk`） |
 
 > **联机不靠内网穿透，也不靠自建服务器**：GitHub Pages 只托管静态页面；联机通信用公共免费 MQTT 中继（EMQX 公共 Broker，`wss://broker.emqx.io:8084/mqtt`）的房间主题转发消息。匹配成功后由**房主浏览器**运行权威模拟（约 15Hz 广播状态），访客只上传输入并插值渲染——全程免费、无需部署任何后端。
 
@@ -35,7 +35,7 @@
 
 ### 出战阵容与扩容
 - 新存档默认**容量 2**（初始仅弓箭手上阵），**上限 5 人**。
-- 在阵容面板点击角色卡「上阵 / 下阵」，点角色卡本身可切换主战；主战阵亡后单机 PVE 会自动接管下一名存活队友。
+- 在同一角色卡上**可反复点击「上阵 +1」**，同一角色可以重复上阵占多个槽位（例如 5 个雪人或 2 个弓箭手 + 2 个剑士 + 1 个雪人），直到阵容容量上限；每个队友槽位可单独点 ✕ 下阵，点角色卡本身可切换主战；主战阵亡后单机 PVE 会自动接管下一名存活队友。
 - 扩容最多购买 3 次，价格按 **100 的次方**递增（`100^(已购买次数+1)`）：
 
 | 次数 | 价格 | 容量变化 |
@@ -135,14 +135,14 @@ cd www && python3 -m http.server 8090 --bind 127.0.0.1
 ```bash
 node tests/core.test.js        # 29 项 PASS（v2：无尽 / 雪球狂砸 / 双技能 / 5 人阵容 / AI 接管 / 整队结算）
 node tests/server.test.js      # 7 项 PASS（旧版兼容服务器）
-python3 tests/ui_smoke.py      # 84 项检查，需 8090 静态站 + 公网（公共 MQTT 中继）+ Playwright Chromium
+python3 tests/ui_smoke.py      # 92 项检查，需 8090 静态站 + 公网（公共 MQTT 中继）+ Playwright Chromium
 ```
-`ui_smoke.py` 覆盖：首页 4 角色 / 阵容默认 2 容量、雪人解锁与双技能、扩容 100→10000→1000000 与 5 人封顶、上阵/下阵/切主战、对话框 `\` `\1` `\2` `\3`、无尽模式 4 人队伍实战 + 雪球狂砸/极寒暴雪冷却、小局/大局卡、背包、公共中继在线状态、双页面 PVP 匹配→开战→认输结算、双页面 PVE 匹配→4+1 阵容同步→访客退出 ×0.2 结算、单人排队取消。
+`ui_smoke.py` 覆盖：首页 4 角色 / 阵容默认 2 容量、雪人解锁与双技能、扩容 100→10000→1000000 与 5 人封顶、同一角色重复上阵（主战与队友均可 +1）/ 单槽位下阵 / 切主战、对话框 `\` `\1` `\2` `\3`、无尽模式 5 人（含重复角色）队伍实战 + 雪球狂砸/极寒暴雪冷却、小局/大局卡、背包、公共中继在线状态、双页面 PVP 匹配→开战→认输结算、双页面 PVE 匹配→5+2 重复角色阵容同步→访客退出 ×0.2 结算、单人排队取消。
 
 ### 部署
 - **GitHub Pages**：发布目录 `docs/`（`www` 的同步副本），地址 https://xderoid3.github.io/frost-arena/ 。
 - **APK**：`apk-builder` 的 `webview` 模式打包 `www/`，包名 `com.xderoid3.frostarena`，版本号读取 `config.js`（当前 `2.0.0`），脚本 `deploy/build_apk.sh` 并执行 `verify_apk.py --deep`。
-- **Release**：`v2.0.0` 资产 `frost-arena-v2.0.0.apk`。
+- **Release**：`v2.0.1` 资产 `frost-arena-v2.0.1.apk`。
 
 ### 已知限制
 - 材料系统未开放：`MATERIAL_DROP_POOL = []`，BOSS 永远不掉材料；`\2` 仅用于创建 / 查看材料与解锁自定义角色。

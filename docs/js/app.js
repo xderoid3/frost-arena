@@ -52,8 +52,10 @@
     s.unlocked.forEach(function (id) { unlockedMap[id] = 1; });
     if (!s.selectedChar || !unlockedMap[s.selectedChar]) s.selectedChar = s.unlocked.indexOf('archer') >= 0 ? 'archer' : (s.unlocked[0] || 'archer');
     if (!Array.isArray(s.lineup)) s.lineup = [s.selectedChar];
-    s.lineup = s.lineup.filter(function (id, i, arr) { return id && unlockedMap[id] && arr.indexOf(id) === i; });
+    s.lineup = s.lineup.filter(function (id) { return id && unlockedMap[id]; });
     if (s.lineup.indexOf(s.selectedChar) < 0) s.lineup.unshift(s.selectedChar);
+    var mi0 = s.lineup.indexOf(s.selectedChar);
+    if (mi0 > 0) { s.lineup.splice(mi0, 1); s.lineup.unshift(s.selectedChar); }
     if (s.lineup.length > cap0) s.lineup = s.lineup.slice(0, cap0);
     s.name = String(s.name || '').slice(0, 12) || ('玩家' + Math.floor(1000 + Math.random() * 9000));
     s.muted = !!s.muted;
@@ -173,8 +175,11 @@
     var unlockedIds = roster.filter(function (r) { return r.unlocked; }).map(function (r) { return r.id; });
     if (!save.selectedChar || unlockedIds.indexOf(save.selectedChar) < 0) save.selectedChar = unlockedIds.indexOf('archer') >= 0 ? 'archer' : (unlockedIds[0] || 'archer');
     var arr = Array.isArray(save.lineup) ? save.lineup : [];
-    arr = arr.filter(function (id, i) { return unlockedIds.indexOf(id) >= 0 && arr.indexOf(id) === i; });
-    arr = [save.selectedChar].concat(arr.filter(function (x) { return x !== save.selectedChar; }));
+    // 允许同一角色重复上阵，只过滤未解锁 / 空值；第一个位置始终是主战
+    arr = arr.filter(function (id) { return id && unlockedIds.indexOf(id) >= 0; });
+    if (arr.indexOf(save.selectedChar) < 0) arr.unshift(save.selectedChar);
+    var mi = arr.indexOf(save.selectedChar);
+    if (mi > 0) { arr.splice(mi, 1); arr.unshift(save.selectedChar); }
     var cap = lineupCap();
     if (arr.length > cap) arr = arr.slice(0, cap);
     save.lineup = arr;
@@ -187,31 +192,65 @@
     if (!out.length) out.push(ensureSelection());
     return out;
   }
+  // 点击角色卡设为主战：已在阵容中则把该实例提到首位；不在则替换首位主战，其余队友（含重复角色）原样保留
   function addToLineupAsMain(id) {
+    normalizeLineup();
+    var arr = save.lineup || [];
+    var idx = arr.indexOf(id);
+    if (idx === 0) { save.selectedChar = id; return; }
+    if (idx > 0) { arr.splice(idx, 1); arr.unshift(id); }
+    else if (arr.length) { arr[0] = id; }
+    else { arr.push(id); }
+    if (arr.length > lineupCap()) arr = arr.slice(0, lineupCap());
+    save.lineup = arr;
     save.selectedChar = id;
-    save.lineup = [id].concat((save.lineup || []).filter(function (x) { return x !== id; })).slice(0, lineupCap());
+  }
+  // 解锁新角色：新角色当主战，原有阵容尽量保留到容量上限
+  function unlockAsMain(id) {
+    normalizeLineup();
+    var arr = [id].concat((save.lineup || []).filter(function (x) { return x !== id; }));
+    // 若原来是同名重复主战，只保留其他角色 + 新主战，避免一次解锁把旧主战复制一份
+    save.lineup = arr.slice(0, lineupCap());
+    save.selectedChar = id;
   }
   function setMainChar(id) {
     var r = getRosterEntry(id); if (!r || !r.unlocked) return;
     addToLineupAsMain(id);
     saveNow(); SFX('click'); renderHome();
   }
+  function setMainByIndex(idx) {
+    normalizeLineup();
+    idx = parseInt(idx, 10);
+    if (!(idx > 0) || idx >= save.lineup.length) return;
+    var id = save.lineup[idx];
+    var r = getRosterEntry(id); if (!r || !r.unlocked) return;
+    save.lineup.splice(idx, 1);
+    save.lineup.unshift(id);
+    save.selectedChar = id;
+    saveNow(); SFX('click'); renderHome();
+  }
+  // 上阵：每次点击 +1 名该角色（同名可重复上阵，直到容量上限）
   function toggleLineup(id) {
     var r = getRosterEntry(id); if (!r || !r.unlocked) return;
     normalizeLineup();
-    var idx = save.lineup.indexOf(id);
-    if (idx >= 0) {
-      if (id === save.selectedChar) { toast('主战角色不能下阵，先切换其他主战', 'warn'); return; }
-      save.lineup.splice(idx, 1);
-      toast('已下阵「' + r.name + '」');
-    } else {
-      if (save.lineup.length >= lineupCap()) {
-        toast('阵容已满（' + save.lineup.length + '/' + lineupCap() + '），先扩容或下阵其他角色', 'err');
-        SFX('hit'); return;
-      }
-      save.lineup.push(id);
-      toast('已上阵「' + r.name + '」');
+    if (save.lineup.length >= lineupCap()) {
+      toast('阵容已满（' + save.lineup.length + '/' + lineupCap() + '），先扩容或下阵其他角色', 'err');
+      SFX('hit'); return;
     }
+    save.lineup.push(id);
+    var cnt = save.lineup.filter(function (x) { return x === id; }).length;
+    toast('已上阵「' + r.name + '」' + (cnt > 1 ? ' ×' + cnt : '') + '（' + save.lineup.length + '/' + lineupCap() + '）');
+    SFX('click'); saveNow(); renderHome();
+  }
+  function removeLineupAt(idx) {
+    normalizeLineup();
+    idx = parseInt(idx, 10);
+    if (!(idx > 0) || idx >= save.lineup.length) {
+      toast('主战角色不能下阵，先切换其他主战', 'warn'); return;
+    }
+    var r = getRosterEntry(save.lineup[idx]);
+    save.lineup.splice(idx, 1);
+    toast('已下阵' + (r ? '「' + r.name + '」' : ''));
     SFX('click'); saveNow(); renderHome();
   }
   function expandLineup() {
@@ -307,7 +346,7 @@
     if (!canAfford(cost)) { toast('解锁失败：' + missingText(cost), 'err'); SFX('hit'); return; }
     spendCost(cost);
     if (save.unlocked.indexOf(id) < 0) save.unlocked.push(id);
-    addToLineupAsMain(id);
+    unlockAsMain(id);
     saveNow();
     toast('🎉 已解锁「' + r.name + '」！', 'gold');
     SFX('win');
@@ -359,10 +398,10 @@
     var members = lineupMembers();
     var cap = lineupCap();
     $('lineupCount').textContent = members.length + '/' + cap;
-    var chips = members.map(function (r) {
-      var main = r.id === save.selectedChar;
-      return '<span class="lineup-chip ' + (main ? 'main' : '') + '" data-chip-main="' + esc(r.id) + '" title="点击设为主战">' + (main ? '⭐ ' : '') + esc(r.name) + (main ? ' · 主战' : '') +
-        (main ? '' : '<button class="chip-x" data-lineup-remove="' + esc(r.id) + '" type="button" title="下阵">✕</button>') + '</span>';
+    var chips = members.map(function (r, i) {
+      var main = i === 0;
+      return '<span class="lineup-chip ' + (main ? 'main' : '') + '" data-chip-main="' + i + '" title="' + (main ? '主战角色' : '点击设为主战') + '">' + (main ? '⭐ ' : '') + esc(r.name) + (main ? ' · 主战' : '') +
+        (main ? '' : '<button class="chip-x" data-lineup-remove="' + i + '" type="button" title="下阵">✕</button>') + '</span>';
     }).join('');
     var emptySlots = Math.max(0, cap - members.length);
     for (var i = 0; i < emptySlots; i++) chips += '<span class="lineup-chip" style="opacity:.45;cursor:default">＋ 空位</span>';
@@ -389,13 +428,14 @@
       var locked = !r.unlocked;
       var costStr = locked ? FC.costText(r.cost) : '';
       var isMain = r.id === sel.id;
-      var inLine = lineup.indexOf(r.id) >= 0;
+      var lineCount = lineup.filter(function (x) { return x === r.id; }).length;
+      var inLine = lineCount > 0;
       var actionHtml;
       if (locked) {
         actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : '解锁角色') + '</button></div>';
       } else {
-        actionHtml = '<div class="char-action"><div class="char-action-row"><span class="char-lineup-tag">' + (isMain ? '⭐ 主战' : (inLine ? '✅ 已上阵' : '未上阵')) + '</span>' +
-          (isMain ? '' : '<button class="btn btn-small ' + (inLine ? 'btn-ghost' : 'btn-ice') + ' char-lineup-btn" data-lineup="' + esc(r.id) + '" type="button">' + (inLine ? '下阵' : '上阵') + '</button>') + '</div></div>';
+        actionHtml = '<div class="char-action"><div class="char-action-row"><span class="char-lineup-tag">' + (isMain ? ('⭐ 主战' + (lineCount > 1 ? ' ×' + lineCount : '')) : (inLine ? '✅ 已上阵 ×' + lineCount : '未上阵')) + '</span>' +
+          '<button class="btn btn-small btn-ice char-lineup-btn" data-lineup="' + esc(r.id) + '" type="button" title="再上阵一名（可重复，直到阵容上限）">上阵 +1</button></div></div>';
       }
       return '<div class="char-card ' + (isMain ? 'selected ' : '') + (inLine ? 'in-lineup ' : '') + (locked ? 'locked' : '') + '" data-id="' + esc(r.id) + '" role="button" tabindex="0">' +
         '<div class="char-portrait"><canvas class="char-canvas" data-char="' + esc(r.archetype) + '"></canvas>' + (locked ? '<div class="char-lock-mask">🔒</div>' : '') + '</div>' +
@@ -1026,9 +1066,13 @@
       charId: Core.CHARACTERS[m.charId] ? m.charId : 'archer',
       lineup: normalizeLineupInfo(m.lineup, m.charId), equip: m.equip || null
     };
-    sess.guestInfo.lineup = [{ charId: sess.guestInfo.charId, name: sess.guestInfo.name }].concat(
-      sess.guestInfo.lineup.filter(function (x) { return x.charId !== sess.guestInfo.charId; })
-    ).slice(0, 5);
+    var gl0 = sess.guestInfo.lineup || [];
+    if (!gl0.length || gl0[0].charId !== sess.guestInfo.charId) {
+      gl0 = [{ charId: sess.guestInfo.charId, name: sess.guestInfo.name }].concat(gl0);
+    } else {
+      gl0[0] = { charId: sess.guestInfo.charId, name: sess.guestInfo.name };
+    }
+    sess.guestInfo.lineup = gl0.slice(0, 5);
     sess.roomId = roomId; sess.roomTopic = roomTopic(roomId);
     sess.matchConfig = sess.mode === 'pve' ? Core.sanitizePveConfig(Object.assign({ id: 'custom' }, sess.config || {})) : null;
     sess.phase = 'matched'; sess.guestGone = false; sess.lastGuestSeen = now;
@@ -2023,9 +2067,9 @@
     $('btnExpandLineup').addEventListener('click', function () { expandLineup(); });
     $('lineupChips').addEventListener('click', function (e) {
       var rm = e.target.closest('[data-lineup-remove]');
-      if (rm) { e.stopPropagation(); toggleLineup(rm.getAttribute('data-lineup-remove')); return; }
+      if (rm) { e.stopPropagation(); removeLineupAt(rm.getAttribute('data-lineup-remove')); return; }
       var chip = e.target.closest('[data-chip-main]');
-      if (chip) { setMainChar(chip.getAttribute('data-chip-main')); }
+      if (chip) { setMainByIndex(chip.getAttribute('data-chip-main')); }
     });
 
     // 角色卡片
