@@ -780,7 +780,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.9.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.10.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -2194,7 +2194,7 @@
         '<li><b>联机 PVE</b>：右上角随机匹配队友，2 人自定义讨伐 BOSS；联机结算奖励 ×0.2，再乘你的重生金币倍率。</li>' +
         '<li><b>匹配 PVP</b>：1v1 随机对战，仅主战出战，先拿 3 杀或 110 秒时间到判定胜负。</li>' +
         '<li>联机走公共免费中继，不需要房间号或内网穿透；对手退出判你胜，自己退出判负。</li>' +
-        '<li><b>大厅聊天</b>：主页可直接和在线玩家聊天，显示大厅在线人数；进入对局会暂时断开，回到主页自动重连。</li>' +
+        '<li><b>大厅聊天</b>：主页可直接和在线玩家聊天，显示大厅在线人数；已开启安全审核（拦截违规词、广告联系方式、链接和刷屏），点消息旁 🚫 可举报并屏蔽该玩家（仅本机生效）；进入对局会暂时断开，回到主页自动重连。</li>' +
         '</ul>'
     }
   ];
@@ -2348,12 +2348,20 @@
    * 大厅聊天（公共免费 MQTT 中继，主页可见）
    * ============================================================ */
   var CHAT_CACHE_KEY = 'frost_arena_hall_chat_v1';
-  var CHAT_MAX_MSGS = 60, CHAT_MAX_LEN = 60, CHAT_RATE_MS = 1500, CHAT_PRESENCE_TTL = 26000;
+  var CHAT_BLOCK_KEY = 'frost_arena_chat_block_v1';
+  var CHAT_MAX_MSGS = 60, CHAT_MAX_LEN = 60, CHAT_RATE_MS = 1500, CHAT_PRESENCE_TTL = 26000, CHAT_REPEAT_MS = 20000;
+  /* 安全审核词表：仅拦截明确的辱骂 / 低俗 / 性相关词，游戏常用词（杀、死、BOSS 等）不误伤 */
+  var CHAT_ABUSE_TERMS = [
+    '傻逼', '傻b', '傻比', '煞笔', '沙比', '傻叉', '傻屌', '蠢猪', '蠢货', '废物点心', '脑残', '智障', '弱智', '神经病',
+    '操你', '草你', '日你', '艹你', '你妈逼', '你妈死', '死妈', '你妈的', '他妈的', '卧槽', '我操', '靠北', '狗日', '狗东西', '畜生', '杂种', '婊子', '贱人', '滚蛋', '去死', '死全家', '全家死',
+    '性交', '做爱', '裸聊', '约炮', '嫖娼', '卖淫', '色情', '黄片', '成人视频', '奶子', '鸡巴', '阴茎', '阴道', '自慰', '强奸', '迷奸', '幼女', '萝莉控', '调教', '包养', '一夜情',
+    'fuck', 'fucking', 'shit', 'bitch', 'asshole', 'porn', 'pussy', 'whore', 'faggot', 'nigger'
+  ];
   function hallChatTopic() { return mqttRoot() + '/hall/chat'; }
   function hallPresenceTopic() { return mqttRoot() + '/hall/presence'; }
   var chat = {
     id: '', seq: 0, client: null, active: false, connected: false, connecting: false,
-    msgs: [], seen: {}, users: {}, lastSentAt: 0, lastPresenceAt: 0,
+    msgs: [], seen: {}, users: {}, blocked: {}, lastSentAt: 0, lastSentText: '', lastSentTextAt: 0, lastPresenceAt: 0,
     retryTimer: null, hbTimer: null, retryDelay: 1500, cacheLoaded: false
   };
   function cleanChatText(v) {
@@ -2362,6 +2370,48 @@
   function cleanChatName(v) {
     return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12) || '玩家';
   }
+  function normalizeChatText(s) {
+    var t = String(s == null ? '' : s);
+    try { t = t.normalize('NFKC'); } catch (e) {}
+    t = t.toLowerCase().replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '');
+    return t.replace(/[0@]/g, 'o').replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5|\$/g, 's').replace(/7/g, 't');
+  }
+  function compactChatText(t) {
+    return String(t || '').replace(/[\s\-_.*·~`!@#$%^&()+=|\\\/:;'",，。！？、；：""''（）【】《》<>?_─—]/g, '');
+  }
+  /* 大厅安全审核：链接 / 联系方式广告 / 辱骂低俗 / 刷屏。返回 {ok, code, reason, text} */
+  function moderateChatText(raw) {
+    var text = cleanChatText(raw);
+    if (!text) return { ok: false, code: 'empty', reason: '消息不能为空', text: '' };
+    var low = text;
+    try { low = low.normalize('NFKC'); } catch (e) {}
+    low = low.toLowerCase().replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '');
+    if (/(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|cn|net|org|top|xyz|tv|cc|me|io|vip|shop|club|site|online|link|info|biz)\b|t\.me\/)/i.test(low)) {
+      return { ok: false, code: 'link', reason: '不能发送网址链接', text: text };
+    }
+    var digitsOnly = low.replace(/[^0-9]/g, '');
+    if (/1[3-9]\d{9}/.test(digitsOnly) || /\d{7,}/.test(low)) {
+      return { ok: false, code: 'contact', reason: '不能发送手机号、社交账号或广告联系方式', text: text };
+    }
+    if (/(加我|加下|添加|私聊|私我|联系).{0,5}(微信|vx|v信|weixin|wechat|qq|扣扣|企鹅|群|telegram|tg|飞机)/i.test(low) ||
+        /(微信号|vx号|qq号|加群|进群|代练|代充|代打|外挂|卖号|收号|刷金|刷钻|兼职|返利|低价出售|领福利)/i.test(low)) {
+      return { ok: false, code: 'contact', reason: '不能发送手机号、社交账号或广告联系方式', text: text };
+    }
+    var compact = compactChatText(normalizeChatText(low));
+    for (var i = 0; i < CHAT_ABUSE_TERMS.length; i++) {
+      if (compact.indexOf(CHAT_ABUSE_TERMS[i]) >= 0) {
+        return { ok: false, code: 'abuse', reason: '内容包含辱骂或低俗词汇，请文明发言', text: text };
+      }
+    }
+    if (/(.)\1{13,}/.test(low) || /(.{2,6})\1{4,}/.test(compact)) {
+      return { ok: false, code: 'spam', reason: '疑似刷屏，请减少重复字符', text: text };
+    }
+    return { ok: true, code: 'ok', text: text };
+  }
+  function safeChatName(v) {
+    var n = cleanChatName(v);
+    return moderateChatText(n).ok ? n : '玩家';
+  }
   function chatTimeLabel(ts) {
     var d = new Date(ts);
     return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
@@ -2369,7 +2419,7 @@
   function chatOnlineCount() {
     var now = Date.now(), n = chat.connected ? 1 : 0;
     Object.keys(chat.users).forEach(function (id) {
-      if (id !== chat.id && now - (chat.users[id].ts || 0) < CHAT_PRESENCE_TTL) n++;
+      if (id !== chat.id && !chat.blocked[id] && now - (chat.users[id].ts || 0) < CHAT_PRESENCE_TTL) n++;
     });
     return n;
   }
@@ -2390,7 +2440,7 @@
     }
     var send = $('chatSendBtn'); if (send) send.disabled = !chat.connected;
     var input = $('chatInput');
-    if (input) input.placeholder = chat.connected ? ('以「' + save.name + '」身份聊天，最多 ' + CHAT_MAX_LEN + ' 字…') : '大厅连接中，稍等片刻即可发言…';
+    if (input) input.placeholder = chat.connected ? ('以「' + safeChatName(save.name) + '」身份聊天，最多 ' + CHAT_MAX_LEN + ' 字…') : '大厅连接中，稍等片刻即可发言…';
   }
   function renderChatLog() {
     var log = $('chatLog'); if (!log) return;
@@ -2403,6 +2453,13 @@
       return;
     }
     chat.msgs.forEach(function (m) {
+      if (m.sys === 'blocked') {
+        var sys = document.createElement('div'); sys.className = 'chat-msg chat-msg-sys';
+        var si = document.createElement('span'); si.className = 'chat-sys-ico'; si.textContent = '🛡️';
+        var st = document.createElement('span'); st.className = 'chat-sys-text'; st.textContent = m.text;
+        sys.appendChild(si); sys.appendChild(st); log.appendChild(sys);
+        return;
+      }
       var row = document.createElement('div'); row.className = 'chat-msg' + (m.self ? ' self' : '');
       var av = document.createElement('span'); av.className = 'chat-avatar'; av.textContent = (m.name || '玩').slice(0, 1);
       var body = document.createElement('div'); body.className = 'chat-body';
@@ -2410,12 +2467,26 @@
       var nick = document.createElement('span'); nick.className = 'chat-nick'; nick.textContent = m.name;
       var time = document.createElement('span'); time.className = 'chat-time'; time.textContent = chatTimeLabel(m.ts);
       meta.appendChild(nick); meta.appendChild(time);
+      if (!m.self && m.from && m.from !== chat.id) {
+        var rb = document.createElement('button'); rb.type = 'button'; rb.className = 'chat-report';
+        rb.setAttribute('data-chat-block', m.from); rb.title = '举报并屏蔽该玩家（仅本机生效）'; rb.textContent = '🚫';
+        meta.appendChild(rb);
+      }
       var text = document.createElement('div'); text.className = 'chat-text'; text.textContent = m.text;
       body.appendChild(meta); body.appendChild(text);
       row.appendChild(av); row.appendChild(body);
       log.appendChild(row);
     });
     log.scrollTop = log.scrollHeight;
+  }
+  function loadChatBlocked() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(CHAT_BLOCK_KEY) || '[]');
+      if (Array.isArray(arr)) arr.slice(0, 100).forEach(function (id) { if (typeof id === 'string' && id) chat.blocked[id] = 1; });
+    } catch (e) {}
+  }
+  function saveChatBlocked() {
+    try { localStorage.setItem(CHAT_BLOCK_KEY, JSON.stringify(Object.keys(chat.blocked).slice(0, 100))); } catch (e) {}
   }
   function chatLoadCache() {
     if (chat.cacheLoaded) return;
@@ -2426,23 +2497,31 @@
       var now = Date.now();
       chat.msgs = arr.filter(function (m) {
         return m && typeof m.id === 'string' && typeof m.text === 'string' && typeof m.ts === 'number' && now - m.ts < 2 * 60 * 60 * 1000;
-      }).slice(-30).map(function (m) {
-        return { id: m.id.slice(0, 120), name: cleanChatName(m.name), text: cleanChatText(m.text), ts: m.ts, self: !!m.self };
-      }).filter(function (m) { return m.text; });
+      }).map(function (m) {
+        return {
+          id: m.id.slice(0, 120), name: safeChatName(m.name), text: cleanChatText(m.text), ts: m.ts,
+          self: !!m.self, from: (typeof m.from === 'string' ? m.from.slice(0, 80) : '')
+        };
+      }).filter(function (m) {
+        return m.text && moderateChatText(m.text).ok && !(m.from && chat.blocked[m.from]);
+      }).slice(-30);
       chat.msgs.forEach(function (m) { chat.seen[m.id] = 1; });
     } catch (e) { chat.msgs = []; }
   }
   function chatSaveCache() {
     try {
-      var arr = chat.msgs.slice(-30).map(function (m) { return { id: m.id, name: m.name, text: m.text, ts: m.ts, self: !!m.self }; });
+      var arr = chat.msgs.filter(function (m) { return !m.sys; }).slice(-30).map(function (m) {
+        return { id: m.id, name: m.name, text: m.text, ts: m.ts, self: !!m.self, from: m.from || '' };
+      });
       localStorage.setItem(CHAT_CACHE_KEY, JSON.stringify(arr));
     } catch (e) {}
   }
   function addChatMessage(m) {
     if (!m || chat.seen[m.id]) return;
+    if (m.from && chat.blocked[m.from]) return;
     if (chat.msgs.length > 400) {
       chat.seen = {};
-      chat.msgs.forEach(function (x) { chat.seen[x.id] = 1; });
+      chat.msgs.forEach(function (x) { if (!x.sys) chat.seen[x.id] = 1; });
     }
     chat.seen[m.id] = 1;
     chat.msgs.push(m);
@@ -2450,25 +2529,45 @@
     chatSaveCache();
     renderChatLog();
   }
+  function addChatBlockedNotice() {
+    var now = Date.now();
+    var last = chat.msgs[chat.msgs.length - 1];
+    if (last && last.sys === 'blocked' && now - last.ts < 8000) {
+      last.ts = now; renderChatLog(); return;
+    }
+    chat.msgs.push({ id: 'sys:' + now + ':' + Math.random().toString(36).slice(2, 6), sys: 'blocked', text: '已拦截 1 条未通过安全审核的消息', ts: now, self: false });
+    if (chat.msgs.length > CHAT_MAX_MSGS) chat.msgs = chat.msgs.slice(-CHAT_MAX_MSGS);
+    renderChatLog();
+  }
   function publishChatPresence(joining, force) {
     if (!chat.client || !chat.client.isOpen()) return;
     var now = Date.now();
     if (!joining && !force && now - chat.lastPresenceAt < 3000) return;
     chat.lastPresenceAt = now;
-    chat.client.publish(hallPresenceTopic(), { t: 'presence', id: chat.id, name: cleanChatName(save.name), ts: now, join: !!joining });
+    chat.client.publish(hallPresenceTopic(), { t: 'presence', id: chat.id, name: safeChatName(save.name), ts: now, join: !!joining });
   }
   function handleHallMessage(topic, m) {
     if (!m || typeof m !== 'object') return;
     if (topic === hallChatTopic()) {
       if (m.t !== 'msg' || typeof m.id !== 'string' || typeof m.text !== 'string') return;
       var mid = m.id.slice(0, 120); if (!mid || chat.seen[mid]) return;
-      var text = cleanChatText(m.text); if (!text) return;
-      addChatMessage({ id: mid, name: cleanChatName(m.name), text: text, ts: Date.now(), self: mid.indexOf(chat.id + ':') === 0 });
+      var from = (typeof m.from === 'string' && m.from) ? m.from.slice(0, 80) : '';
+      if (from && chat.blocked[from]) { chat.seen[mid] = 1; return; }
+      var review = moderateChatText(m.text);
+      if (!review.ok) {
+        chat.seen[mid] = 1;
+        addChatBlockedNotice();
+        return;
+      }
+      addChatMessage({
+        id: mid, from: from, name: safeChatName(m.name), text: review.text, ts: Date.now(),
+        self: from === chat.id || mid.indexOf(chat.id + ':') === 0
+      });
     } else if (topic === hallPresenceTopic()) {
       if (m.t !== 'presence' || typeof m.id !== 'string') return;
-      var uid = m.id.slice(0, 80); if (!uid) return;
+      var uid = m.id.slice(0, 80); if (!uid || chat.blocked[uid]) return;
       var now = Date.now();
-      if (uid !== chat.id) chat.users[uid] = { name: cleanChatName(m.name), ts: now };
+      if (uid !== chat.id) chat.users[uid] = { name: safeChatName(m.name), ts: now };
       if (m.join && uid !== chat.id) publishChatPresence(false, true);
       updateChatStatus();
     }
@@ -2542,27 +2641,47 @@
   }
   function sendHallChat() {
     var input = $('chatInput'); if (!input) return;
-    var text = cleanChatText(input.value);
-    if (!text) { input.value = ''; return; }
+    if (!cleanChatText(input.value)) { input.value = ''; return; }
     if (!chat.connected || !chat.client || !chat.client.isOpen()) { toast('大厅还没连接好，稍等片刻再发', 'err'); return; }
-    var now = Date.now();
+    var review = moderateChatText(input.value);
+    if (!review.ok) {
+      SFX('lose');
+      toast('🛡️ 安全审核：' + review.reason, 'err');
+      return;
+    }
+    var text = review.text, now = Date.now();
+    if (text === chat.lastSentText && now - chat.lastSentTextAt < CHAT_REPEAT_MS) {
+      toast('🛡️ 安全审核：请不要重复发送相同内容', 'err');
+      return;
+    }
     if (now - chat.lastSentAt < CHAT_RATE_MS) { toast('发言太快啦，喘口气再发 😂', 'err'); return; }
     chat.seq = (chat.seq || 0) + 1;
     var mid = chat.id + ':' + chat.seq + ':' + now.toString(36);
-    var name = cleanChatName(save.name);
-    var ok = chat.client.publish(hallChatTopic(), { t: 'msg', id: mid, name: name, text: text, ts: now, v: 1 });
+    var name = safeChatName(save.name);
+    var ok = chat.client.publish(hallChatTopic(), { t: 'msg', id: mid, from: chat.id, name: name, text: text, ts: now, v: 1 });
     if (!ok) { toast('消息发送失败，大厅可能正在重连', 'err'); return; }
-    chat.lastSentAt = now;
+    chat.lastSentAt = now; chat.lastSentText = text; chat.lastSentTextAt = now;
     input.value = '';
-    addChatMessage({ id: mid, name: name, text: text, ts: now, self: true });
+    addChatMessage({ id: mid, from: chat.id, name: name, text: text, ts: now, self: true });
     SFX('click');
   }
   function initHallChat() {
     chat.id = genClientId();
+    loadChatBlocked();
     chatLoadCache();
     renderChatLog();
     var form = $('chatForm');
     if (form) form.addEventListener('submit', function (e) { e.preventDefault(); sendHallChat(); });
+    var logEl = $('chatLog');
+    if (logEl) logEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-chat-block]'); if (!btn) return;
+      var sid = btn.getAttribute('data-chat-block'); if (!sid) return;
+      chat.blocked[sid] = 1; saveChatBlocked();
+      chat.msgs = chat.msgs.filter(function (m) { return m.from !== sid; });
+      chatSaveCache(); renderChatLog(); SFX('click');
+      updateChatStatus();
+      toast('已举报并屏蔽该玩家（仅本机生效）', 'err');
+    });
     window.addEventListener('online', function () {
       if (chat.active && !chat.connected && !chat.connecting) { chat.retryDelay = 1500; openHallClient(); }
     });
@@ -2695,7 +2814,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.9.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.10.0');
     renderHome();
     startHomeAnim();
     initHallChat();

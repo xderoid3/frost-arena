@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""雪境乱斗 v2.9 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / BOSS挑战 5 BOSS +350 金币 / BOSS挑战每日 3 次上限与跨日重置 / BOSS 25% 材料掉落 / 大厅聊天（跨客户端收发 / 在线人数 / XSS 转义 / 限速 / 进对局断开与返回重连） / 无尽 PVE / 公共免费中继联机 PVE + PVP
+"""雪境乱斗 v2.10 前端端到端冒烟测试（Playwright + Chromium 无头）
+覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / BOSS挑战 5 BOSS +350 金币 / BOSS挑战每日 3 次上限与跨日重置 / BOSS 25% 材料掉落 / 大厅聊天（跨客户端收发 / 在线人数 / XSS 转义 / 限速 / 安全审核：链接·广告联系方式·辱骂低俗·刷屏·重复·绕过客户端拦截·举报屏蔽 / 进对局断开与返回重连） / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
 import re, sys, time
 from playwright.sync_api import sync_playwright
@@ -56,7 +56,7 @@ with sync_playwright() as p:
     page.click("#tutNext"); page.wait_for_timeout(150)
     check("装备" in page.locator("#modalCard").inner_text() and "BOSS" in page.locator("#modalCard").inner_text(), "教程第 5 步：BOSS 装备与背包")
     page.click("#tutNext"); page.wait_for_timeout(150)
-    check("公共免费" in page.locator("#modalCard").inner_text() and "1v1" in page.locator("#modalCard").inner_text() and "3 杀" in page.locator("#modalCard").inner_text() and "大厅聊天" in page.locator("#modalCard").inner_text(), "教程第 6 步：公共免费联机 PVE / PVP 与大厅聊天")
+    check("公共免费" in page.locator("#modalCard").inner_text() and "1v1" in page.locator("#modalCard").inner_text() and "3 杀" in page.locator("#modalCard").inner_text() and "大厅聊天" in page.locator("#modalCard").inner_text() and "安全审核" in page.locator("#modalCard").inner_text() and "举报并屏蔽" in page.locator("#modalCard").inner_text(), "教程第 6 步：公共免费联机 PVE / PVP 与大厅聊天安全审核")
     check("开始冒险" in page.locator("#tutNext").inner_text(), "最后一步按钮为「开始冒险」")
     page.click("#tutNext"); page.wait_for_timeout(350)
     check(not page.locator("#modalRoot").is_visible(), "完成教程后弹窗关闭")
@@ -67,7 +67,7 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.9.0", "页脚版本 v2.9.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.10.0", "页脚版本 v2.10.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 6, "首页角色卡 = 6（弓箭手/剑士/前锋/雪人/盔甲/熔岩弓箭手）")
@@ -86,6 +86,7 @@ with sync_playwright() as p:
     check(page.locator("#heroSkill2Box").is_visible() is False, "弓箭手无第二技能，技能2 隐藏")
     check(page.locator("#chatCard").is_visible() and page.locator("#chatLog").is_visible() and page.locator("#chatInput").get_attribute("maxlength") == "60" and page.locator("#chatSendBtn").count() == 1, "主页显示大厅聊天卡片：消息区 / 60 字输入框 / 发送按钮")
     check("大厅聊天" in page.locator("#chatCard").inner_text() and "所有在线玩家可见" in page.locator("#chatCard").inner_text(), "大厅聊天卡片包含公共大厅说明")
+    check(page.locator("#chatSafeBadge").is_visible() and "安全审核" in page.locator("#chatSafeBadge").inner_text() and "已开启安全审核" in page.locator("#chatCard").inner_text() and "举报并屏蔽" in page.locator("#chatCard").inner_text(), "大厅聊天显示「🛡️ 安全审核」标识与拦截/屏蔽说明")
 
     print("== 主页重生：消耗 500→1000→1500…，金币清零，倍率每次 +0.5× 无上限 ==")
     check(page.locator("#rebirthCard").is_visible(), "主页显示重生卡片")
@@ -539,7 +540,7 @@ with sync_playwright() as p:
         check(in_battle(page6) and page6.locator("#battleTitle").inner_text().strip() == "BOSS挑战", "跨日重置后可再次进入 BOSS挑战")
     ctx6.close()
 
-    print("== 大厅聊天：公共 MQTT 跨客户端收发 / 在线人数 / XSS 转义 / 限速 / 对局断开与重连 ==")
+    print("== 大厅聊天：跨客户端收发 / 在线人数 / XSS 转义 / 限速 / 安全审核与举报屏蔽 / 对局断开与重连 ==")
     import random as _random
     chat_token = "大厅" + str(_random.randint(100000, 999999))
     ctx7 = browser.new_context(viewport={"width": 420, "height": 900})
@@ -593,20 +594,94 @@ with sync_playwright() as p:
     gotx = wait_for(page8, lambda pg: "<img src=x" in pg.locator("#chatLog").inner_text(), timeout=10000)
     check(gotx and page8.locator("#chatLog img").count() == 0 and page8.evaluate("window.__xss === undefined"), "聊天内容按纯文本渲染：<img onerror> 原样显示且不执行脚本")
 
-    # 限速：连续发送被拦截，输入保留，稍后可再发
+    # 安全审核（发送端）：链接 / 广告联系方式 / 手机号 / 辱骂低俗（含符号与零宽字符绕过）/ 刷屏
+    def last_toast(pg):
+        return pg.locator("#toastRoot .toast").last.inner_text()
+    def try_blocked(pg, text, expect_toast, expect_absent, label):
+        pg.fill("#chatInput", text); pg.click("#chatSendBtn"); pg.wait_for_timeout(280)
+        lt = last_toast(pg)
+        logtxt = pg.locator("#chatLog").inner_text()
+        check("安全审核" in lt and expect_toast in lt and pg.input_value("#chatInput") == text and expect_absent not in logtxt, label + "：" + lt.replace("\n", " ")[:70])
+
+    try_blocked(page7, "看这个 https://evil-" + chat_token + ".example.com/path", "不能发送网址链接", "evil-" + chat_token, "安全审核拦截网址链接并保留输入")
+    try_blocked(page7, "加我微信 abc12345", "手机号、社交账号或广告联系方式", "abc12345", "安全审核拦截广告联系方式")
+    try_blocked(page7, "电话 13800138000", "手机号、社交账号或广告联系方式", "13800138000", "安全审核拦截手机号")
+    try_blocked(page7, "傻*逼", "辱骂或低俗", "傻*逼", "安全审核拦截符号拆分的辱骂低俗词")
+    try_blocked(page7, "傻\u200b逼", "辱骂或低俗", "傻\u200b逼", "安全审核归一化零宽字符后拦截辱骂词")
+    try_blocked(page7, "哈哈哈哈哈哈哈哈哈哈哈哈哈", "刷屏", "哈哈哈哈哈哈哈哈哈", "安全审核拦截重复刷屏")
+    check(page7.evaluate("JSON.parse(localStorage.getItem('frost_arena_save_v1')).name") == "聊天玩家甲", "被拦截消息不会污染存档或昵称")
+
+    # 正常消息不受误伤（游戏常用词：杀 / 死 / BOSS / 盔甲）
+    page7.wait_for_timeout(1700)
+    normal_msg = "来打BOSS 6个盔甲 冲呀 " + chat_token
+    page7.fill("#chatInput", normal_msg); page7.click("#chatSendBtn"); page7.wait_for_timeout(320)
+    check(normal_msg in page7.locator("#chatLog").inner_text() and page7.input_value("#chatInput") == "", "正常游戏交流（BOSS / 盔甲 / 冲）通过安全审核并发送成功")
+    got_norm8 = wait_for(page8, lambda pg: normal_msg in pg.locator("#chatLog").inner_text(), timeout=10000)
+    check(got_norm8, "通过安全审核的普通消息另一客户端可正常收到")
+
+    # 限速：先发一条成功的，紧接着再发被拦截并保留输入
+    page7.wait_for_timeout(1700)
+    page7.fill("#chatInput", "节奏测试 " + chat_token); page7.click("#chatSendBtn"); page7.wait_for_timeout(220)
+    check(("节奏测试 " + chat_token) in page7.locator("#chatLog").inner_text(), "限速测试前置消息发送成功")
     page7.fill("#chatInput", "太快第二条"); page7.click("#chatSendBtn"); page7.wait_for_timeout(200)
-    check("发言太快" in page7.locator("#toastRoot").inner_text() and page7.input_value("#chatInput") == "太快第二条" and "太快第二条" not in page7.locator("#chatLog").inner_text(), "发言限速：约 1.5 秒内连续发送被拦截并保留输入")
+    check("发言太快" in last_toast(page7) and page7.input_value("#chatInput") == "太快第二条" and "太快第二条" not in page7.locator("#chatLog").inner_text(), "发言限速：约 1.5 秒内连续发送被拦截并保留输入")
     page7.wait_for_timeout(1600)
     page7.click("#chatSendBtn"); page7.wait_for_timeout(300)
     check("太快第二条" in page7.locator("#chatLog").inner_text() and page7.input_value("#chatInput") == "", "等待限速窗口后可正常发出保留的内容")
 
-    # 超长消息截断为 60 字
+    # 重复内容：20 秒内发送相同内容被安全审核拦截
     page7.wait_for_timeout(1700)
-    long_text = "长" * 80
-    page7.evaluate("""() => { const i=document.getElementById('chatInput'); i.value='长'.repeat(80); i.dispatchEvent(new Event('input',{bubbles:true})); }""")
+    repeat_msg = "重复测试 " + chat_token
+    page7.fill("#chatInput", repeat_msg); page7.click("#chatSendBtn"); page7.wait_for_timeout(300)
+    check(repeat_msg in page7.locator("#chatLog").inner_text(), "重复检测前置消息发送成功")
+    page7.wait_for_timeout(1700)
+    page7.fill("#chatInput", repeat_msg); page7.click("#chatSendBtn"); page7.wait_for_timeout(260)
+    check("安全审核" in last_toast(page7) and "不要重复发送相同内容" in last_toast(page7) and page7.input_value("#chatInput") == repeat_msg and page7.locator("#chatLog .chat-msg").filter(has_text=repeat_msg).count() == 1, "安全审核拦截 20 秒内重复发送的相同内容")
+
+    # 超长消息截断为 60 字（使用不触发刷屏/联系方式规则的字母串）
+    page7.wait_for_timeout(1700)
+    long_text = "abcdefghijklmnopqrstuvwxyz" * 3
+    page7.evaluate("""() => { const i=document.getElementById('chatInput'); i.value='abcdefghijklmnopqrstuvwxyz'.repeat(3); i.dispatchEvent(new Event('input',{bubbles:true})); }""")
     page7.click("#chatSendBtn"); page7.wait_for_timeout(300)
     last_self = page7.locator("#chatLog .chat-msg.self .chat-text").last.inner_text()
-    check(len(last_self) == 60 and last_self == "长" * 60, "大厅消息最长 60 字：逻辑层截断超长内容为 60 字")
+    expect_long = ("abcdefghijklmnopqrstuvwxyz" * 3)[:60]
+    check(len(last_self) == 60 and last_self == expect_long, "大厅消息最长 60 字：逻辑层截断超长内容为 60 字")
+
+    # 安全审核（接收端）：模拟恶意客户端绕过前端直接向公共主题发布违规内容，正常客户端也应拦截
+    raw_token = "绕" + str(_random.randint(100000, 999999))
+    raw_user = "raw_" + raw_token
+    raw_pub_js = """async (args) => {
+      const cfg = window.FROST_CONFIG;
+      const c = new window.FrostNet.MqttClient({ url: cfg.MQTT_URL, clientId: 'raw_' + Math.random().toString(36).slice(2, 9) });
+      await c.connect(9000);
+      await new Promise(r => setTimeout(r, 200));
+      c.publish(cfg.MQTT_TOPIC + '/hall/chat', args.msg, 0);
+      await new Promise(r => setTimeout(r, 450));
+      c.close();
+      return true;
+    }"""
+    page7.evaluate(raw_pub_js, {"msg": {"t": "msg", "id": "rawbad:" + raw_token, "from": raw_user, "name": "恶意路人", "text": "绕过审核 " + raw_token + " 傻*逼 13800138000", "ts": 1}})
+    got_sys = wait_for(page7, lambda pg: pg.locator("#chatLog .chat-msg-sys").count() >= 1, timeout=12000)
+    sys_txt = page7.locator("#chatLog .chat-msg-sys").last.inner_text() if got_sys else ""
+    log7b = page7.locator("#chatLog").inner_text()
+    check(got_sys and "已拦截 1 条未通过安全审核的消息" in sys_txt and raw_token not in log7b and "13800138000" not in log7b and "傻*逼" not in log7b, "接收端安全审核：绕过前端发布的违规消息被替换为拦截提示且不泄露内容")
+    check(page7.locator("#chatLog .chat-msg.self").filter(has_text=raw_token).count() == 0 and page7.locator("#chatLog [data-chat-block='%s']" % raw_user).count() == 0, "被拦截消息不渲染气泡、不显示发送者与屏蔽入口")
+
+    # 举报并屏蔽：对本机生效，屏蔽后不再显示该玩家后续消息
+    block_token = "屏" + str(_random.randint(100000, 999999))
+    block_user = "rawb_" + block_token
+    page7.evaluate(raw_pub_js, {"msg": {"t": "msg", "id": "rawok:" + block_token, "from": block_user, "name": "路人玩家", "text": "正常路人消息 " + block_token, "ts": 2}})
+    got_block_msg = wait_for(page7, lambda pg: block_token in pg.locator("#chatLog").inner_text(), timeout=12000)
+    check(got_block_msg and page7.locator("#chatLog .chat-msg").filter(has_text=block_token).locator(".chat-report").count() == 1, "其他玩家正常消息显示发送者与 🚫 举报屏蔽按钮")
+    if got_block_msg:
+        page7.locator("#chatLog .chat-msg").filter(has_text=block_token).locator(".chat-report").click(); page7.wait_for_timeout(300)
+        check(block_token not in page7.locator("#chatLog").inner_text() and "已举报并屏蔽该玩家" in last_toast(page7), "点击 🚫：立刻隐藏该玩家消息并提示已举报屏蔽（仅本机生效）")
+        check(page7.evaluate("JSON.parse(localStorage.getItem('frost_arena_chat_block_v1')||'[]').indexOf('%s') >= 0" % block_user), "屏蔽名单写入本地存储")
+    block_token2 = "屏二" + str(_random.randint(100000, 999999))
+    page7.evaluate(raw_pub_js, {"msg": {"t": "msg", "id": "rawok2:" + block_token2, "from": block_user, "name": "路人玩家", "text": "被屏蔽后的消息 " + block_token2, "ts": 3}})
+    got8_block = wait_for(page8, lambda pg: block_token2 in pg.locator("#chatLog").inner_text(), timeout=12000)
+    page7.wait_for_timeout(500)
+    check(got8_block and block_token2 not in page7.locator("#chatLog").inner_text(), "屏蔽仅本机生效：被屏蔽玩家的后续消息在本机不显示，其他客户端仍能收到")
 
     # 进入对局：大厅聊天断开（释放连接，避免占用战斗性能）；返回主页自动重连
     page7.click('.mode-card[data-mode="small"]'); page7.wait_for_timeout(150)

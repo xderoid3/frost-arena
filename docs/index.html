@@ -135,14 +135,17 @@
     <section class="card chat-card" id="chatCard">
       <div class="section-head">
         <h3>💬 大厅聊天</h3>
-        <span class="chat-status" id="chatStatus"><i class="dot dot-wait"></i>连接大厅中…</span>
+        <div class="chat-head-right">
+          <span class="chat-safe" id="chatSafeBadge" title="已开启安全审核：违规词 / 链接 / 广告联系方式 / 刷屏会被拦截">🛡️ 安全审核</span>
+          <span class="chat-status" id="chatStatus"><i class="dot dot-wait"></i>连接大厅中…</span>
+        </div>
       </div>
       <div class="chat-log" id="chatLog" aria-live="polite"></div>
       <form class="chat-form" id="chatForm" autocomplete="off">
         <input id="chatInput" type="text" maxlength="60" placeholder="大厅连接中，稍等片刻即可发言…" enterkeyhint="send" aria-label="大厅聊天输入框">
         <button id="chatSendBtn" class="btn btn-ice" type="submit" disabled>发送</button>
       </form>
-      <p class="tiny-note">公共大厅 · 所有在线玩家可见 · 请文明发言，不要发送隐私或敏感信息；发言间隔约 1.5 秒。</p>
+      <p class="tiny-note">公共大厅 · 所有在线玩家可见 · 已开启安全审核：违规词、广告联系方式、链接与刷屏会被拦截；其他玩家绕过客户端发送的违规内容也会在本机被拦截，点消息旁 🚫 可举报并屏蔽该玩家（仅本机生效）。</p>
     </section>
 
     <section class="card tutorial-card" id="tutorialCard">
@@ -173,7 +176,7 @@
 
   <footer class="footer">
     <span id="serverStatus" class="server-status"><i class="dot dot-wait"></i>正在检测公共联机中继…</span>
-    <span class="footer-right"><span id="footerVer">v2.9.0</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
+    <span class="footer-right"><span id="footerVer">v2.10.0</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
     <button id="btnMute" class="btn btn-mini btn-ghost" type="button" title="音效开关">🔊 音效</button>
   </footer>
 </div>

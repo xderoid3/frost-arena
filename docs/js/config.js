@@ -5,7 +5,7 @@
 window.FROST_CONFIG = {
   TITLE: '雪境乱斗',
   SUBTITLE: 'FROST ARENA',
-  VERSION: '2.9.0',
+  VERSION: '2.10.0',
   PAGES_URL: 'https://xderoid3.github.io/frost-arena/',
   MQTT_URL: 'wss://broker.emqx.io:8084/mqtt',
   MQTT_TOPIC: 'frost-arena/v2/r7k9x3'
