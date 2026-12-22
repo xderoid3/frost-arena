@@ -136,17 +136,27 @@ with sync_playwright() as p:
     check("联机 PVE" in page.locator("#battleTitle").inner_text(), "联机 PVE 标题正确")
     page2.wait_for_timeout(1200)
     # B 退出并结算：B 收到 ×0.2 结算，A 收到队友离开提示
-    page2.click("#btnExitBattle"); page2.wait_for_timeout(250)
-    page2.click("#confirmOkBtn"); page2.wait_for_timeout(900)
+    page2.click("#btnExitBattle"); page2.wait_for_timeout(200)
+    if page2.locator("#confirmOkBtn").count():
+        try:
+            page2.click("#confirmOkBtn", timeout=1500)
+        except Exception:
+            pass  # 队友刚好清完小兵，房间已通关结算
+    page2.wait_for_timeout(900)
     tt = page2.locator("#modalCard").inner_text()
-    check("结算" in tt and "×0.2" in tt, "联机 PVE 退出结算并标注 ×0.2：" + tt.replace("\n", " / ")[:120])
+    check(("结算" in tt or "通关" in tt) and "×0.2" in tt, "联机 PVE 退出/通关结算并标注 ×0.2：" + tt.replace("\n", " / ")[:120])
     page2.click("#settleOkBtn"); page2.wait_for_timeout(350)
     check(page2.locator("#app").is_visible(), "B 结算返回主页")
     # A 可能已在 B 离开后击杀完剩余小兵并自动结算；否则手动退出结算
     page.wait_for_timeout(600)
     if page.locator("#settleOkBtn").count() == 0:
-        page.click("#btnExitBattle"); page.wait_for_timeout(250)
-        page.click("#confirmOkBtn"); page.wait_for_timeout(900)
+        page.click("#btnExitBattle"); page.wait_for_timeout(200)
+        if page.locator("#confirmOkBtn").count():
+            try:
+                page.click("#confirmOkBtn", timeout=1500)
+            except Exception:
+                pass
+        page.wait_for_timeout(900)
     ta = page.locator("#modalCard").inner_text()
     check("结算" in ta or "对局已结算" in ta or "通关" in ta, "A 联机 PVE 收到结算：" + ta.replace("\n", " / ")[:80])
     page.click("#settleOkBtn"); page.wait_for_timeout(350)
