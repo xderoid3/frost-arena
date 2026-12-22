@@ -722,6 +722,7 @@
   }
 
   function openBattleScreen(b) {
+    stopHallChat();
     battle = b;
     stopHomeAnim();
     $('app').classList.add('hidden');
@@ -779,10 +780,11 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.8.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.9.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
+    startHallChat();
   }
 
   function readMove() {
@@ -2192,6 +2194,7 @@
         '<li><b>联机 PVE</b>：右上角随机匹配队友，2 人自定义讨伐 BOSS；联机结算奖励 ×0.2，再乘你的重生金币倍率。</li>' +
         '<li><b>匹配 PVP</b>：1v1 随机对战，仅主战出战，先拿 3 杀或 110 秒时间到判定胜负。</li>' +
         '<li>联机走公共免费中继，不需要房间号或内网穿透；对手退出判你胜，自己退出判负。</li>' +
+        '<li><b>大厅聊天</b>：主页可直接和在线玩家聊天，显示大厅在线人数；进入对局会暂时断开，回到主页自动重连。</li>' +
         '</ul>'
     }
   ];
@@ -2342,6 +2345,231 @@
   }
 
   /* ============================================================
+   * 大厅聊天（公共免费 MQTT 中继，主页可见）
+   * ============================================================ */
+  var CHAT_CACHE_KEY = 'frost_arena_hall_chat_v1';
+  var CHAT_MAX_MSGS = 60, CHAT_MAX_LEN = 60, CHAT_RATE_MS = 1500, CHAT_PRESENCE_TTL = 26000;
+  function hallChatTopic() { return mqttRoot() + '/hall/chat'; }
+  function hallPresenceTopic() { return mqttRoot() + '/hall/presence'; }
+  var chat = {
+    id: '', seq: 0, client: null, active: false, connected: false, connecting: false,
+    msgs: [], seen: {}, users: {}, lastSentAt: 0, lastPresenceAt: 0,
+    retryTimer: null, hbTimer: null, retryDelay: 1500, cacheLoaded: false
+  };
+  function cleanChatText(v) {
+    return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LEN);
+  }
+  function cleanChatName(v) {
+    return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12) || '玩家';
+  }
+  function chatTimeLabel(ts) {
+    var d = new Date(ts);
+    return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+  }
+  function chatOnlineCount() {
+    var now = Date.now(), n = chat.connected ? 1 : 0;
+    Object.keys(chat.users).forEach(function (id) {
+      if (id !== chat.id && now - (chat.users[id].ts || 0) < CHAT_PRESENCE_TTL) n++;
+    });
+    return n;
+  }
+  function updateChatStatus() {
+    var el = $('chatStatus'); if (!el) return;
+    if (chat.connected) {
+      el.innerHTML = '<i class="dot online"></i>大厅在线 · ' + chatOnlineCount() + ' 人';
+      el.title = '公共大厅聊天已连接';
+    } else if (chat.connecting) {
+      el.innerHTML = '<i class="dot dot-wait"></i>连接大厅中…';
+      el.title = '正在连接公共大厅聊天';
+    } else if (chat.active) {
+      el.innerHTML = '<i class="dot dot-wait"></i>重连大厅中…';
+      el.title = '公共大厅聊天暂时断开，正在自动重连';
+    } else {
+      el.innerHTML = '<i class="dot offline"></i>大厅未连接';
+      el.title = '进入对局时会暂时断开大厅聊天，返回主页自动重连';
+    }
+    var send = $('chatSendBtn'); if (send) send.disabled = !chat.connected;
+    var input = $('chatInput');
+    if (input) input.placeholder = chat.connected ? ('以「' + save.name + '」身份聊天，最多 ' + CHAT_MAX_LEN + ' 字…') : '大厅连接中，稍等片刻即可发言…';
+  }
+  function renderChatLog() {
+    var log = $('chatLog'); if (!log) return;
+    log.innerHTML = '';
+    if (!chat.msgs.length) {
+      var empty = document.createElement('div');
+      empty.className = 'chat-empty';
+      empty.textContent = '还没有人说话，来打个招呼吧 👋';
+      log.appendChild(empty);
+      return;
+    }
+    chat.msgs.forEach(function (m) {
+      var row = document.createElement('div'); row.className = 'chat-msg' + (m.self ? ' self' : '');
+      var av = document.createElement('span'); av.className = 'chat-avatar'; av.textContent = (m.name || '玩').slice(0, 1);
+      var body = document.createElement('div'); body.className = 'chat-body';
+      var meta = document.createElement('div'); meta.className = 'chat-meta';
+      var nick = document.createElement('span'); nick.className = 'chat-nick'; nick.textContent = m.name;
+      var time = document.createElement('span'); time.className = 'chat-time'; time.textContent = chatTimeLabel(m.ts);
+      meta.appendChild(nick); meta.appendChild(time);
+      var text = document.createElement('div'); text.className = 'chat-text'; text.textContent = m.text;
+      body.appendChild(meta); body.appendChild(text);
+      row.appendChild(av); row.appendChild(body);
+      log.appendChild(row);
+    });
+    log.scrollTop = log.scrollHeight;
+  }
+  function chatLoadCache() {
+    if (chat.cacheLoaded) return;
+    chat.cacheLoaded = true;
+    try {
+      var raw = localStorage.getItem(CHAT_CACHE_KEY); if (!raw) return;
+      var arr = JSON.parse(raw); if (!Array.isArray(arr)) return;
+      var now = Date.now();
+      chat.msgs = arr.filter(function (m) {
+        return m && typeof m.id === 'string' && typeof m.text === 'string' && typeof m.ts === 'number' && now - m.ts < 2 * 60 * 60 * 1000;
+      }).slice(-30).map(function (m) {
+        return { id: m.id.slice(0, 120), name: cleanChatName(m.name), text: cleanChatText(m.text), ts: m.ts, self: !!m.self };
+      }).filter(function (m) { return m.text; });
+      chat.msgs.forEach(function (m) { chat.seen[m.id] = 1; });
+    } catch (e) { chat.msgs = []; }
+  }
+  function chatSaveCache() {
+    try {
+      var arr = chat.msgs.slice(-30).map(function (m) { return { id: m.id, name: m.name, text: m.text, ts: m.ts, self: !!m.self }; });
+      localStorage.setItem(CHAT_CACHE_KEY, JSON.stringify(arr));
+    } catch (e) {}
+  }
+  function addChatMessage(m) {
+    if (!m || chat.seen[m.id]) return;
+    if (chat.msgs.length > 400) {
+      chat.seen = {};
+      chat.msgs.forEach(function (x) { chat.seen[x.id] = 1; });
+    }
+    chat.seen[m.id] = 1;
+    chat.msgs.push(m);
+    if (chat.msgs.length > CHAT_MAX_MSGS) chat.msgs = chat.msgs.slice(-CHAT_MAX_MSGS);
+    chatSaveCache();
+    renderChatLog();
+  }
+  function publishChatPresence(joining, force) {
+    if (!chat.client || !chat.client.isOpen()) return;
+    var now = Date.now();
+    if (!joining && !force && now - chat.lastPresenceAt < 3000) return;
+    chat.lastPresenceAt = now;
+    chat.client.publish(hallPresenceTopic(), { t: 'presence', id: chat.id, name: cleanChatName(save.name), ts: now, join: !!joining });
+  }
+  function handleHallMessage(topic, m) {
+    if (!m || typeof m !== 'object') return;
+    if (topic === hallChatTopic()) {
+      if (m.t !== 'msg' || typeof m.id !== 'string' || typeof m.text !== 'string') return;
+      var mid = m.id.slice(0, 120); if (!mid || chat.seen[mid]) return;
+      var text = cleanChatText(m.text); if (!text) return;
+      addChatMessage({ id: mid, name: cleanChatName(m.name), text: text, ts: Date.now(), self: mid.indexOf(chat.id + ':') === 0 });
+    } else if (topic === hallPresenceTopic()) {
+      if (m.t !== 'presence' || typeof m.id !== 'string') return;
+      var uid = m.id.slice(0, 80); if (!uid) return;
+      var now = Date.now();
+      if (uid !== chat.id) chat.users[uid] = { name: cleanChatName(m.name), ts: now };
+      if (m.join && uid !== chat.id) publishChatPresence(false, true);
+      updateChatStatus();
+    }
+  }
+  function clearChatTimers() {
+    if (chat.retryTimer) { clearTimeout(chat.retryTimer); chat.retryTimer = null; }
+    if (chat.hbTimer) { clearInterval(chat.hbTimer); chat.hbTimer = null; }
+  }
+  function scheduleChatReconnect() {
+    if (!chat.active || chat.retryTimer) return;
+    var delay = chat.retryDelay;
+    chat.retryDelay = Math.min(15000, Math.round(chat.retryDelay * 1.6));
+    chat.retryTimer = setTimeout(function () { chat.retryTimer = null; if (chat.active) openHallClient(); }, delay);
+  }
+  function openHallClient() {
+    if (!chat.active || chat.connecting) return;
+    if (chat.retryTimer) { clearTimeout(chat.retryTimer); chat.retryTimer = null; }
+    chat.connecting = true; chat.connected = false;
+    updateChatStatus();
+    var client = new Net.MqttClient({
+      url: CFG.MQTT_URL || 'wss://broker.emqx.io:8084/mqtt',
+      clientId: 'fa_chat_' + chat.id + '_' + Math.random().toString(36).slice(2, 6),
+      onMessage: function (topic, m) { if (chat.client === client) handleHallMessage(topic, m); },
+      onStatus: function (st) {
+        if (chat.client !== client) return;
+        if (st === 'closed' || st === 'error') {
+          chat.connected = false; chat.connecting = false;
+          if (chat.hbTimer) { clearInterval(chat.hbTimer); chat.hbTimer = null; }
+          updateChatStatus();
+          if (chat.active) scheduleChatReconnect();
+        }
+      }
+    });
+    chat.client = client;
+    client.connect(9000).then(function () {
+      if (chat.client !== client || !chat.active) { try { client.close(); } catch (e) {} return; }
+      chat.connected = true; chat.connecting = false; chat.retryDelay = 2000;
+      client.subscribe(hallChatTopic());
+      client.subscribe(hallPresenceTopic());
+      publishChatPresence(true);
+      if (chat.hbTimer) clearInterval(chat.hbTimer);
+      chat.hbTimer = setInterval(function () {
+        if (!chat.connected) return;
+        publishChatPresence(false);
+        var now = Date.now();
+        Object.keys(chat.users).forEach(function (id) { if (now - (chat.users[id].ts || 0) > CHAT_PRESENCE_TTL) delete chat.users[id]; });
+        updateChatStatus();
+      }, 8000);
+      updateChatStatus();
+    }).catch(function () {
+      if (chat.client !== client) return;
+      chat.connected = false; chat.connecting = false;
+      try { client.close(); } catch (e) {}
+      if (chat.client === client) chat.client = null;
+      updateChatStatus();
+      if (chat.active) scheduleChatReconnect();
+    });
+  }
+  function startHallChat() {
+    if (chat.active) { if (!chat.connected && !chat.connecting) openHallClient(); return; }
+    chat.active = true; chat.retryDelay = 1500;
+    openHallClient();
+  }
+  function stopHallChat() {
+    chat.active = false; chat.connected = false; chat.connecting = false;
+    clearChatTimers();
+    var c = chat.client; chat.client = null;
+    if (c) { try { c.close(); } catch (e) {} }
+    chat.users = {};
+    updateChatStatus();
+  }
+  function sendHallChat() {
+    var input = $('chatInput'); if (!input) return;
+    var text = cleanChatText(input.value);
+    if (!text) { input.value = ''; return; }
+    if (!chat.connected || !chat.client || !chat.client.isOpen()) { toast('大厅还没连接好，稍等片刻再发', 'err'); return; }
+    var now = Date.now();
+    if (now - chat.lastSentAt < CHAT_RATE_MS) { toast('发言太快啦，喘口气再发 😂', 'err'); return; }
+    chat.seq = (chat.seq || 0) + 1;
+    var mid = chat.id + ':' + chat.seq + ':' + now.toString(36);
+    var name = cleanChatName(save.name);
+    var ok = chat.client.publish(hallChatTopic(), { t: 'msg', id: mid, name: name, text: text, ts: now, v: 1 });
+    if (!ok) { toast('消息发送失败，大厅可能正在重连', 'err'); return; }
+    chat.lastSentAt = now;
+    input.value = '';
+    addChatMessage({ id: mid, name: name, text: text, ts: now, self: true });
+    SFX('click');
+  }
+  function initHallChat() {
+    chat.id = genClientId();
+    chatLoadCache();
+    renderChatLog();
+    var form = $('chatForm');
+    if (form) form.addEventListener('submit', function (e) { e.preventDefault(); sendHallChat(); });
+    window.addEventListener('online', function () {
+      if (chat.active && !chat.connected && !chat.connecting) { chat.retryDelay = 1500; openHallClient(); }
+    });
+    startHallChat();
+  }
+
+  /* ============================================================
    * 事件绑定与初始化
    * ============================================================ */
   function bindJoystick() {
@@ -2467,9 +2695,10 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.8.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.9.0');
     renderHome();
     startHomeAnim();
+    initHallChat();
     checkServerStatus();
     setInterval(checkServerStatus, 60000);
     setInterval(function () { if (!battle) renderModeCards(); }, 30000);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""雪境乱斗 v2.8 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / BOSS挑战 5 BOSS +350 金币 / BOSS挑战每日 3 次上限与跨日重置 / BOSS 25% 材料掉落 / 无尽 PVE / 公共免费中继联机 PVE + PVP
+"""雪境乱斗 v2.9 前端端到端冒烟测试（Playwright + Chromium 无头）
+覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / BOSS挑战 5 BOSS +350 金币 / BOSS挑战每日 3 次上限与跨日重置 / BOSS 25% 材料掉落 / 大厅聊天（跨客户端收发 / 在线人数 / XSS 转义 / 限速 / 进对局断开与返回重连） / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
 import re, sys, time
 from playwright.sync_api import sync_playwright
@@ -56,7 +56,7 @@ with sync_playwright() as p:
     page.click("#tutNext"); page.wait_for_timeout(150)
     check("装备" in page.locator("#modalCard").inner_text() and "BOSS" in page.locator("#modalCard").inner_text(), "教程第 5 步：BOSS 装备与背包")
     page.click("#tutNext"); page.wait_for_timeout(150)
-    check("公共免费" in page.locator("#modalCard").inner_text() and "1v1" in page.locator("#modalCard").inner_text() and "3 杀" in page.locator("#modalCard").inner_text(), "教程第 6 步：公共免费联机 PVE / PVP")
+    check("公共免费" in page.locator("#modalCard").inner_text() and "1v1" in page.locator("#modalCard").inner_text() and "3 杀" in page.locator("#modalCard").inner_text() and "大厅聊天" in page.locator("#modalCard").inner_text(), "教程第 6 步：公共免费联机 PVE / PVP 与大厅聊天")
     check("开始冒险" in page.locator("#tutNext").inner_text(), "最后一步按钮为「开始冒险」")
     page.click("#tutNext"); page.wait_for_timeout(350)
     check(not page.locator("#modalRoot").is_visible(), "完成教程后弹窗关闭")
@@ -67,7 +67,7 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.8.0", "页脚版本 v2.8.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.9.0", "页脚版本 v2.9.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 6, "首页角色卡 = 6（弓箭手/剑士/前锋/雪人/盔甲/熔岩弓箭手）")
@@ -84,6 +84,8 @@ with sync_playwright() as p:
     bc = page.locator('.mode-card[data-mode="bossrush"]').inner_text()
     check("BOSS挑战" in bc and "5 个 BOSS" in bc and "350 金币" in bc and "今日剩余 3/3 次" in bc, "BOSS挑战模式卡：5 个 BOSS / 通关 350 金币 / 今日剩余 3/3 次")
     check(page.locator("#heroSkill2Box").is_visible() is False, "弓箭手无第二技能，技能2 隐藏")
+    check(page.locator("#chatCard").is_visible() and page.locator("#chatLog").is_visible() and page.locator("#chatInput").get_attribute("maxlength") == "60" and page.locator("#chatSendBtn").count() == 1, "主页显示大厅聊天卡片：消息区 / 60 字输入框 / 发送按钮")
+    check("大厅聊天" in page.locator("#chatCard").inner_text() and "所有在线玩家可见" in page.locator("#chatCard").inner_text(), "大厅聊天卡片包含公共大厅说明")
 
     print("== 主页重生：消耗 500→1000→1500…，金币清零，倍率每次 +0.5× 无上限 ==")
     check(page.locator("#rebirthCard").is_visible(), "主页显示重生卡片")
@@ -536,6 +538,92 @@ with sync_playwright() as p:
         page6.click("#btnStartPve"); page6.wait_for_timeout(550)
         check(in_battle(page6) and page6.locator("#battleTitle").inner_text().strip() == "BOSS挑战", "跨日重置后可再次进入 BOSS挑战")
     ctx6.close()
+
+    print("== 大厅聊天：公共 MQTT 跨客户端收发 / 在线人数 / XSS 转义 / 限速 / 对局断开与重连 ==")
+    import random as _random
+    chat_token = "大厅" + str(_random.randint(100000, 999999))
+    ctx7 = browser.new_context(viewport={"width": 420, "height": 900})
+    page7 = ctx7.new_page(); hook(page7, "G")
+    page7.goto(BASE, wait_until="load"); page7.wait_for_timeout(700)
+    if page7.locator("#modalRoot").is_visible():
+        page7.click("#modalCard [data-modal-close]"); page7.wait_for_timeout(150)
+    page7.evaluate("""() => {
+      const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}');
+      Object.assign(s, { tutorialSeen:true, name:'聊天玩家甲', pveMode:'small' });
+      localStorage.setItem(k, JSON.stringify(s)); localStorage.removeItem('frost_arena_hall_chat_v1');
+    }""")
+    page7.reload(wait_until="load"); page7.wait_for_timeout(700)
+
+    ctx8 = browser.new_context(viewport={"width": 420, "height": 900})
+    page8 = ctx8.new_page(); hook(page8, "H")
+    page8.goto(BASE, wait_until="load"); page8.wait_for_timeout(700)
+    if page8.locator("#modalRoot").is_visible():
+        page8.click("#modalCard [data-modal-close]"); page8.wait_for_timeout(150)
+    page8.evaluate("""() => {
+      const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}');
+      Object.assign(s, { tutorialSeen:true, name:'聊天玩家乙' });
+      localStorage.setItem(k, JSON.stringify(s)); localStorage.removeItem('frost_arena_hall_chat_v1');
+    }""")
+    page8.reload(wait_until="load"); page8.wait_for_timeout(700)
+
+    online7 = wait_for(page7, lambda pg: "大厅在线" in pg.locator("#chatStatus").inner_text(), timeout=22000)
+    check(online7, "大厅聊天自动连接公共中继：状态显示大厅在线")
+    check(not page7.locator("#chatSendBtn").is_disabled() and "大厅在线" in page7.locator("#chatStatus").inner_text() and re.search(r"大厅在线 · (\d+) 人", page7.locator("#chatStatus").inner_text()) is not None, "大厅在线时显示在线人数且发送按钮可用")
+    check("聊天玩家甲" in page7.locator("#chatInput").get_attribute("placeholder"), "输入框占位提示当前聊天昵称")
+    online8 = wait_for(page8, lambda pg: "大厅在线" in pg.locator("#chatStatus").inner_text(), timeout=22000)
+    check(online8, "第二个客户端连接大厅成功")
+    both = wait_for(page7, lambda pg: (lambda m: m is not None and int(m.group(1)) >= 2)(re.search(r"大厅在线 · (\d+) 人", pg.locator("#chatStatus").inner_text())), timeout=15000)
+    check(both, "在线人数互相可见并达到 2 人以上：" + page7.locator("#chatStatus").inner_text())
+
+    page7.fill("#chatInput", "你好大厅 " + chat_token + " 😂")
+    page7.click("#chatSendBtn"); page7.wait_for_timeout(350)
+    log7 = page7.locator("#chatLog").inner_text()
+    check(chat_token in log7 and "聊天玩家甲" in log7 and page7.input_value("#chatInput") == "", "发送后自己的消息立即上屏（带昵称与时间）并清空输入框")
+    check(page7.locator("#chatLog .chat-msg.self").count() >= 1, "自己的消息使用高亮气泡样式")
+    got8 = wait_for(page8, lambda pg: chat_token in pg.locator("#chatLog").inner_text(), timeout=15000)
+    log8 = page8.locator("#chatLog").inner_text()
+    check(got8 and "聊天玩家甲" in log8 and "你好大厅 " + chat_token in log8, "另一客户端实时收到大厅消息并显示发送者昵称")
+
+    # 相同消息不重复显示（MQTT 回显去重）
+    check(page7.locator("#chatLog .chat-msg").filter(has_text=chat_token).count() == 1 and page8.locator("#chatLog .chat-msg").filter(has_text=chat_token).count() == 1, "MQTT 回显去重：双方各只显示一条")
+
+    # XSS：HTML 标签按纯文本显示
+    page7.wait_for_timeout(1700)
+    page7.fill("#chatInput", "<img src=x onerror=window.__xss=1>"); page7.click("#chatSendBtn"); page7.wait_for_timeout(300)
+    gotx = wait_for(page8, lambda pg: "<img src=x" in pg.locator("#chatLog").inner_text(), timeout=10000)
+    check(gotx and page8.locator("#chatLog img").count() == 0 and page8.evaluate("window.__xss === undefined"), "聊天内容按纯文本渲染：<img onerror> 原样显示且不执行脚本")
+
+    # 限速：连续发送被拦截，输入保留，稍后可再发
+    page7.fill("#chatInput", "太快第二条"); page7.click("#chatSendBtn"); page7.wait_for_timeout(200)
+    check("发言太快" in page7.locator("#toastRoot").inner_text() and page7.input_value("#chatInput") == "太快第二条" and "太快第二条" not in page7.locator("#chatLog").inner_text(), "发言限速：约 1.5 秒内连续发送被拦截并保留输入")
+    page7.wait_for_timeout(1600)
+    page7.click("#chatSendBtn"); page7.wait_for_timeout(300)
+    check("太快第二条" in page7.locator("#chatLog").inner_text() and page7.input_value("#chatInput") == "", "等待限速窗口后可正常发出保留的内容")
+
+    # 超长消息截断为 60 字
+    page7.wait_for_timeout(1700)
+    long_text = "长" * 80
+    page7.evaluate("""() => { const i=document.getElementById('chatInput'); i.value='长'.repeat(80); i.dispatchEvent(new Event('input',{bubbles:true})); }""")
+    page7.click("#chatSendBtn"); page7.wait_for_timeout(300)
+    last_self = page7.locator("#chatLog .chat-msg.self .chat-text").last.inner_text()
+    check(len(last_self) == 60 and last_self == "长" * 60, "大厅消息最长 60 字：逻辑层截断超长内容为 60 字")
+
+    # 进入对局：大厅聊天断开（释放连接，避免占用战斗性能）；返回主页自动重连
+    page7.click('.mode-card[data-mode="small"]'); page7.wait_for_timeout(150)
+    page7.click("#btnStartPve"); page7.wait_for_timeout(600)
+    check(in_battle(page7) and page7.evaluate("document.getElementById('chatSendBtn').disabled === true && !document.getElementById('chatStatus').textContent.includes('大厅在线')"), "进入对局后大厅聊天暂时断开，发送按钮禁用")
+    page7.click("#btnExitBattle"); page7.wait_for_timeout(300)
+    page7.click("#confirmOkBtn"); page7.wait_for_timeout(450)
+    page7.click("#settleOkBtn"); page7.wait_for_timeout(500)
+    check(page7.locator("#app").is_visible(), "退出小局返回主页")
+    back_online = wait_for(page7, lambda pg: "大厅在线" in pg.locator("#chatStatus").inner_text(), timeout=20000)
+    check(back_online and not page7.locator("#chatSendBtn").is_disabled(), "返回主页后大厅聊天自动重连并恢复可发送")
+    page7.wait_for_timeout(1700)
+    page7.fill("#chatInput", "回来了 " + chat_token); page7.click("#chatSendBtn"); page7.wait_for_timeout(300)
+    got_back = wait_for(page8, lambda pg: ("回来了 " + chat_token) in pg.locator("#chatLog").inner_text(), timeout=12000)
+    check(got_back, "重连后消息收发恢复正常，另一客户端可收到")
+
+    ctx7.close(); ctx8.close()
 
     page.screenshot(path="/tmp/frost_home_v2.png", full_page=False)
     browser.close()
