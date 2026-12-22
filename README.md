@@ -5,10 +5,11 @@
 | 入口 | 地址 |
 |---|---|
 | 🌐 在线游玩（GitHub Pages） | https://xderoid3.github.io/frost-arena/ |
-| 📡 免费联机服务器健康检查 | https://fa0268d9463bc7.app.lhr.life/health |
+| 📡 免费联机服务器健康检查 | https://bab7ad3aef7c60.app.lhr.life/health |
+| 🧭 当前联机节点（自动更新） | https://xderoid3.github.io/frost-arena/tunnel.json |
 | 📦 安卓 APK | [GitHub Releases 下载](https://github.com/xderoid3/frost-arena/releases/download/v1.0.0/frost-arena-v1.0.0.apk)（`dist/雪境乱斗.apk` 同文件） |
 
-> 联机服务器通过免费 `localhost.run` SSH 隧道暴露本机 Node 权威服务器（端口 8787）。免费隧道重启后域名可能变化，届时运行 `deploy/update_tunnel.sh` 会自动刷新 `www/js/config.js` 与 `docs/` 并推送。
+> 联机服务器通过免费 `localhost.run` SSH 隧道暴露本机 Node 权威服务器（端口 8787）。免费隧道重启后域名会变化：`deploy/tunnel_watch.py` 每 25 秒巡检并自愈（发现换域名/连续 3 次健康检查失败 → 重建隧道 → 刷新 `config.js`、`tunnel.json` 并推送 Pages）；前端（含已安装的 APK）启动及每 60 秒会从 GitHub Pages 拉取 `tunnel.json` 自动跟随最新节点，**无需手动改配置**。
 
 ---
 
@@ -87,7 +88,8 @@ frost-arena/
 │  ├─ server.test.js     # 联机服务器端到端测试（7 项，随机端口）
 │  └─ ui_smoke.py        # Playwright 无头浏览器 UI 冒烟测试
 ├─ deploy/
-│  ├─ update_tunnel.sh   # 隧道域名刷新 → 更新 config.js + 同步 docs + 推送
+│  ├─ update_tunnel.sh   # 隧道域名刷新 → 更新 config.js / tunnel.json + 同步 docs + 推送
+│  ├─ tunnel_watch.py    # 隧道自愈守护：域名变化跟随 + 公网健康检查失败自动重建
 │  └─ build_apk.sh       # APK 构建与校验脚本
 ├─ docs/                 # GitHub Pages 发布目录（www 的同步副本）
 └─ dist/                 # APK 产物（不入库）
@@ -122,5 +124,5 @@ python3 tests/ui_smoke.py      # 需本地 8787 服务器 + 8090 静态站 + Pla
 
 ### 已知限制
 - 材料系统未开放：`MATERIAL_DROP_POOL = []`，BOSS 永远不掉材料；`\2` 仅用于创建 / 查看材料与解锁自定义角色。
-- 免费隧道域名为半固定：SSH 隧道进程重启会更换域名，需运行 `deploy/update_tunnel.sh` 刷新配置并重新构建 APK。
+- 免费隧道域名为半固定：SSH 隧道重启会更换域名；`tunnel_watch.py` 自愈后会推送新 `tunnel.json`，网页与 APK 自动跟随（Pages 发布约需 1 分钟）。APK 的单机模式完全离线，不依赖隧道或联网。
 - 联机 PVE 奖励倍率按需求实现为 ×0.2（不是“减少 0.2”）。
