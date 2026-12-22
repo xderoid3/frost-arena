@@ -110,6 +110,11 @@
     endless: {
       id: 'endless', label: '无尽·高局', waves: 0, infinite: true, perWave: 4, bossEvery: 5, hpMul: 1.1, dmgMul: 1.05,
       desc: '无限波次 · 每波 4 小兵起（每 5 波 +1，上限 8）· 每 5 波 1 BOSS · 不联机专属'
+    },
+    bossrush: {
+      id: 'bossrush', label: 'BOSS挑战', waves: 5, perWave: 0, bossEvery: 1, hpMul: 1, dmgMul: 1,
+      bossRush: true, bossCount: 5, clearGold: 350,
+      desc: '连续挑战 5 个 BOSS（无小兵）· 击败全部 5 个通关获得 350 金币'
     }
   };
 
@@ -139,6 +144,7 @@
     if (cfg.id === 'small') return Object.assign({}, PVE_PRESETS.small);
     if (cfg.id === 'big') return Object.assign({}, PVE_PRESETS.big);
     if (cfg.id === 'endless') return Object.assign({}, PVE_PRESETS.endless);
+    if (cfg.id === 'bossrush') return Object.assign({}, PVE_PRESETS.bossrush);
     var waves = clampInt(cfg.waves, 1, 10, 5);
     var perWave = clampInt(cfg.perWave, 1, 8, 4);
     var bossEvery = (cfg.bossEvery === 0 || cfg.bossEvery === false || cfg.bossEvery === '0') ? 0 : 5;
@@ -485,6 +491,12 @@
 
   FrostSim.prototype._spawnWave = function () {
     var cfg = this.pveConfig;
+    if (cfg.bossRush) {
+      // BOSS挑战：不刷小兵，每波直接登场一个 BOSS
+      this.phase = 'boss';
+      this._spawnBoss();
+      return;
+    }
     this.phase = 'waves';
     var count = cfg.infinite ? Math.min(8, cfg.perWave + Math.floor((this.wave - 1) / 5)) : cfg.perWave;
     for (var i = 0; i < count; i++) {
@@ -519,7 +531,10 @@
       hitFlash: 0, spawnT: 0
     });
     this.phase = 'boss';
-    this.events.push({ type: 'bossSpawn', wave: this.wave, name: '冰霜巨像' });
+    this.events.push({
+      type: 'bossSpawn', wave: this.wave, name: '冰霜巨像',
+      bossIndex: idx + 1, bossTotal: cfg.bossRush ? (cfg.bossCount || 5) : 0
+    });
   };
 
   /* ---------- 玩家攻击 ---------- */
@@ -1151,6 +1166,16 @@
     if (this.enemies.length > 0) return;
     var cfg = this.pveConfig;
     var inf = !!cfg.infinite;
+    if (cfg.bossRush) {
+      if (this.phase === 'boss') {
+        var totalBosses = cfg.bossCount || 5;
+        if (this.bossKills >= totalBosses) { this.end('victory', null); return; }
+        this.pendingNextWave = true;
+        this.waveDelay = 1.2;
+        this.events.push({ type: 'waveClear', wave: this.wave, nextIn: 1.2, infinite: false });
+      }
+      return;
+    }
     if (this.phase === 'waves') {
       if (cfg.bossEvery > 0 && this.wave % cfg.bossEvery === 0) {
         this._spawnBoss();
@@ -1214,7 +1239,9 @@
   /* ---------- 结算 ---------- */
   FrostSim.prototype.settlePve = function (playerId, multiplier, rng) {
     var mul = multiplier === undefined || multiplier === null ? 1 : multiplier;
-    var baseGold = this.minionKills; // 1 小兵 = 1 金币
+    var isBossRush = !!(this.pveConfig && this.pveConfig.bossRush);
+    var clearBonus = (isBossRush && this.endReason === 'victory') ? (this.pveConfig.clearGold || 350) : 0;
+    var baseGold = this.minionKills + clearBonus; // 1 小兵 = 1 金币；BOSS挑战通关额外 +350
     var gold = Math.floor(baseGold * mul + 1e-9);
     var ids = Array.isArray(playerId) ? playerId : [playerId];
     var owned = this.drops.filter(function (d) { return ids.indexOf(d.ownerId) >= 0; });
@@ -1232,6 +1259,7 @@
     var materials = matOrder.map(function (name) { return { material: name, amount: matMap[name] }; });
     return {
       baseGold: baseGold,
+      clearBonus: clearBonus,
       multiplier: mul,
       gold: gold,
       equips: equips,
@@ -1241,6 +1269,8 @@
       bossKills: this.bossKills,
       totalMinions: this.pveConfig ? (this.pveConfig.infinite ? 0 : this.pveConfig.waves * this.pveConfig.perWave) : 0,
       infinite: !!(this.pveConfig && this.pveConfig.infinite),
+      bossRush: isBossRush,
+      bossTotal: isBossRush ? (this.pveConfig.bossCount || 5) : 0,
       dropsLost: owned.length - equips.length
     };
   };

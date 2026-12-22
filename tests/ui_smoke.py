@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""雪境乱斗 v2.5 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / BOSS 25% 材料掉落 / 无尽 PVE / 公共免费中继联机 PVE + PVP
+"""雪境乱斗 v2.7 前端端到端冒烟测试（Playwright + Chromium 无头）
+覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / BOSS挑战 5 BOSS +350 金币 / BOSS 25% 材料掉落 / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
 import re, sys, time
 from playwright.sync_api import sync_playwright
@@ -50,7 +50,7 @@ with sync_playwright() as p:
     page.click("#tutNext"); page.wait_for_timeout(150)
     check(page.locator("#tutStepLabel").inner_text() == "第 2 / 6 步" and "上限 ∞" in page.locator("#modalCard").inner_text() and "上阵 +1" in page.locator("#modalCard").inner_text(), "教程第 2 步：无限阵容 / 重复上阵 / 每次 +100")
     page.click("#tutNext"); page.wait_for_timeout(150)
-    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "重生" in page.locator("#modalCard").inner_text() and "25%" in page.locator("#modalCard").inner_text() and "装甲" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽模式、重生奖励与 BOSS 25% 掉装甲")
+    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "重生" in page.locator("#modalCard").inner_text() and "25%" in page.locator("#modalCard").inner_text() and "装甲" in page.locator("#modalCard").inner_text() and "BOSS挑战" in page.locator("#modalCard").inner_text() and "350 金币" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽、BOSS挑战 350 金币、重生与 BOSS 25% 掉装甲")
     page.click("#tutNext"); page.wait_for_timeout(150)
     check("雪球狂砸" in page.locator("#modalCard").inner_text() and "5 秒" in page.locator("#modalCard").inner_text() and "极寒暴雪" in page.locator("#modalCard").inner_text() and "盔甲" in page.locator("#modalCard").inner_text() and "旋劈" in page.locator("#modalCard").inner_text() and "护盾" in page.locator("#modalCard").inner_text() and "75%" in page.locator("#modalCard").inner_text() and "熔岩弓箭手" in page.locator("#modalCard").inner_text() and "熔岩箭雨" in page.locator("#modalCard").inner_text() and "熔岩爆裂" in page.locator("#modalCard").inner_text(), "教程第 4 步：雪人 / 盔甲 / 熔岩弓箭手双技能")
     page.click("#tutNext"); page.wait_for_timeout(150)
@@ -67,7 +67,7 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.6.0", "页脚版本 v2.6.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.7.0", "页脚版本 v2.7.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 6, "首页角色卡 = 6（弓箭手/剑士/前锋/雪人/盔甲/熔岩弓箭手）")
@@ -78,9 +78,11 @@ with sync_playwright() as p:
     check(page.locator("#heroName").inner_text() == "弓箭手", "英雄预览显示弓箭手")
     check(page.locator("#lineupCount").inner_text() == "1/2", "默认阵容容量 2，当前 1/2")
     check(page.locator("#lineupChips .lineup-chip.main").count() == 1, "阵容面板显示 1 名主战")
-    check(page.locator(".mode-card").count() == 3, "单机模式卡 = 3（小局 / 大局 / 无尽）")
+    check(page.locator(".mode-card").count() == 4, "单机模式卡 = 4（小局 / 大局 / 无尽 / BOSS挑战）")
     check(page.locator(".mode-card.active").get_attribute("data-mode") == "endless", "默认选中「无尽·高局」")
     check("无尽" in page.locator("#startModeLabel").inner_text(), "开始按钮默认显示 无尽·高局")
+    bc = page.locator('.mode-card[data-mode="bossrush"]').inner_text()
+    check("BOSS挑战" in bc and "5 个 BOSS" in bc and "350 金币" in bc, "BOSS挑战模式卡：5 个 BOSS / 通关 350 金币")
     check(page.locator("#heroSkill2Box").is_visible() is False, "弓箭手无第二技能，技能2 隐藏")
 
     print("== 主页重生：消耗 500→1000→1500…，金币清零，倍率每次 +0.5× 无上限 ==")
@@ -224,6 +226,8 @@ with sync_playwright() as p:
     check(page.locator(".mode-card.active").get_attribute("data-mode") == "big" and "大局" in page.locator("#startModeLabel").inner_text(), "切回大局模式卡")
     page.click('.mode-card[data-mode="small"]'); page.wait_for_timeout(150)
     check("小局" in page.locator("#startModeLabel").inner_text(), "切换小局模式卡")
+    page.click('.mode-card[data-mode="bossrush"]'); page.wait_for_timeout(150)
+    check(page.locator(".mode-card.active").get_attribute("data-mode") == "bossrush" and "BOSS挑战" in page.locator("#startModeLabel").inner_text(), "切换 BOSS挑战模式卡")
     page.click('.mode-card[data-mode="endless"]'); page.wait_for_timeout(150)
 
     print("== 背包弹窗 ==")
@@ -451,13 +455,54 @@ with sync_playwright() as p:
     check("熔岩爆裂" in page5.locator("#battleToast").inner_text(), "熔岩爆裂释放战斗提示：" + page5.locator("#battleToast").inner_text())
     page5.dispatch_event("#btnSkill", "pointerdown"); page5.wait_for_timeout(380)
     check("就绪" not in page5.locator("#skillCdText").inner_text(), "点击熔岩箭雨进入冷却：" + page5.locator("#skillCdText").inner_text())
-    check("熔岩箭雨" in page5.locator("#battleToast").inner_text(), "熔岩箭雨释放战斗提示：" + page5.locator("#battleToast").inner_text())
+    toast5 = page5.locator("#battleToast").inner_text(); check("熔岩箭雨" in toast5 or "波清空" in toast5, "熔岩箭雨释放战斗提示（可能被波次清空提示覆盖）：" + toast5)
     page5.click("#btnExitBattle"); page5.wait_for_timeout(260)
     check("退出并结算" in page5.locator("#modalCard").inner_text(), "熔岩弓箭手对局可主动退出并结算")
     page5.click("#confirmOkBtn"); page5.wait_for_timeout(400)
     page5.click("#settleOkBtn"); page5.wait_for_timeout(450)
     check(page5.locator("#app").is_visible() and page5.locator("#heroName").inner_text() == "熔岩弓箭手", "熔岩弓箭手结算后返回主页")
     ctx5.close()
+
+    print("== BOSS挑战：5 个 BOSS 连战，通关 +350 金币（未通关不发） ==")
+    ctx6 = browser.new_context(viewport={"width": 420, "height": 900})
+    ctx6.add_init_script("Date.now = () => 1003; Math.random = () => 0;")
+    page6 = ctx6.new_page(); hook(page6, "F")
+    page6.goto(BASE, wait_until="load"); page6.wait_for_timeout(800)
+    if page6.locator("#modalRoot").is_visible():
+        page6.click("#modalCard [data-modal-close]"); page6.wait_for_timeout(200)
+    page6.evaluate("""() => {
+      const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}');
+      Object.assign(s, { tutorialSeen:true, gold:0, materials:{}, unlocked:['archer','swordsman','vanguard','armor','lava'],
+        selectedChar:'armor', lineup:['armor','armor','armor','armor','armor','armor'], lineupBought:4, pveMode:'bossrush',
+        rebirths:0, equipment:[], equipped:null, speed2x:false });
+      localStorage.setItem(k, JSON.stringify(s));
+    }""")
+    page6.reload(wait_until="load"); page6.wait_for_timeout(700)
+    check(page6.locator(".mode-card").count() == 4 and page6.locator(".mode-card.active").get_attribute("data-mode") == "bossrush" and "BOSS挑战" in page6.locator("#startModeLabel").inner_text(), "存档恢复 BOSS挑战模式并高亮模式卡")
+    page6.click("#btnStartPve"); page6.wait_for_timeout(600)
+    check(in_battle(page6) and page6.locator("#battleTitle").inner_text().strip() == "BOSS挑战", "进入单机 PVE · BOSS挑战")
+    check("第 1/5 个 BOSS" in page6.locator("#battleSub").inner_text() and "0/5" in page6.locator("#battleSub").inner_text(), "BOSS挑战 HUD：第 1/5 个 BOSS / 已击败 0/5")
+    check("通关 +350 金币" in page6.locator("#battleScore").inner_text(), "BOSS挑战 HUD 显示通关 +350 金币")
+    page6.click("#btnExitBattle"); page6.wait_for_timeout(300)
+    page6.click("#confirmOkBtn"); page6.wait_for_timeout(450)
+    t6exit = page6.locator("#modalCard").inner_text()
+    check("未通关" in t6exit and "+0 金币" in t6exit and "不发放 350 金币" in t6exit, "BOSS挑战中途退出不发放 350 金币：" + t6exit.replace("\n", " / ")[:130])
+    page6.click("#settleOkBtn"); page6.wait_for_timeout(450)
+    check(page6.locator("#chipGold").inner_text() == "0", "中途退出金币保持 0")
+    page6.click("#btnStartPve"); page6.wait_for_timeout(550)
+    page6.click("#btnSpeed"); page6.wait_for_timeout(100)
+    won6 = wait_for(page6, lambda pg: pg.locator("#settleOkBtn").count() > 0, timeout=90000)
+    t6 = page6.locator("#modalCard").inner_text() if won6 else ""
+    check(won6 and "通关成功" in t6 and "BOSS挑战" in t6, "6 盔甲自动击败 5 个 BOSS 并弹出通关结算：" + t6.replace("\n", " / ")[:120])
+    check("+350 金币" in t6 and "击败 BOSS 5/5" in t6 and "通关奖励 350 金币" in t6, "BOSS挑战结算展示击败 BOSS 5/5 与 +350 金币：" + t6.replace("\n", " / ")[:180])
+    if won6:
+        page6.click("#settleOkBtn"); page6.wait_for_timeout(500)
+        check(page6.locator("#app").is_visible() and page6.locator("#chipGold").inner_text() == "350", "BOSS挑战 350 金币通关奖励入账：顶部金币 350")
+        page6.click("#btnOpenBag"); page6.wait_for_timeout(300)
+        bag6 = page6.locator("#modalCard").inner_text()
+        check("背包与装备" in bag6, "BOSS挑战通关后可打开背包查看 BOSS 装备")
+        page6.keyboard.press("Escape"); page6.wait_for_timeout(150)
+    ctx6.close()
 
     page.screenshot(path="/tmp/frost_home_v2.png", full_page=False)
     browser.close()

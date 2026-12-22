@@ -58,6 +58,103 @@ test('材料系统已开启：BOSS 25% 概率掉落「装甲」×1', () => {
   assert.strictEqual(Core.MATERIAL_DROP_CHANCE, 0.25);
 });
 
+console.log('== BOSS挑战 ==');
+test('BOSS挑战预设：5 个 BOSS、无小兵、通关奖励 350 金币', () => {
+  const c = Core.sanitizePveConfig({ id: 'bossrush' });
+  assert.strictEqual(c.id, 'bossrush');
+  assert.strictEqual(c.label, 'BOSS挑战');
+  assert.strictEqual(c.bossRush, true);
+  assert.strictEqual(c.bossCount, 5);
+  assert.strictEqual(c.clearGold, 350);
+  assert.strictEqual(c.perWave, 0);
+  assert.strictEqual(c.waves, 5);
+});
+function makeBossRushSim(seed) {
+  const players = [];
+  for (let i = 0; i < 6; i++) players.push({ id: i ? 'a' + i : 'local', charId: 'armor', owner: 'local', companion: !!i, ai: !!i });
+  return makePveSim({ id: 'bossrush' }, { seed: seed || 1003, players });
+}
+test('BOSS挑战：连续 5 个 BOSS（无小兵）、逐个变强，击败全部通关并结算 350 金币', () => {
+  const sim = makeBossRushSim(1003);
+  assert.strictEqual(sim.enemies.length, 1);
+  assert.strictEqual(sim.enemies[0].kind, 'boss');
+  assert.strictEqual(sim.minionKills, 0);
+  const spawnHps = [], spawnWaves = [];
+  const seen = {};
+  function track(e) {
+    if (e.type === 'bossSpawn' && !seen[e.bossIndex]) {
+      seen[e.bossIndex] = 1;
+      spawnHps.push(sim.enemies[0] ? sim.enemies[0].maxHp : 0); // fallback below
+      spawnWaves.push(e.wave);
+    }
+  }
+  spawnHps.length = 0;
+  // 直接按事件发生时的 BOSS 记录：在 update 后从敌人序列查
+  const evs = [];
+  let t = 0;
+  while (sim.status === 'running' && t < 120) {
+    sim.update(1 / 30); t += 1 / 30;
+    const list = sim.drainEvents();
+    for (const e of list) {
+      evs.push(e);
+      if (e.type === 'bossSpawn' && !seen[e.bossIndex]) {
+        seen[e.bossIndex] = 1;
+        const boss = sim.enemies.find(x => x.kind === 'boss' && x.alive);
+        spawnHps.push(boss ? boss.maxHp : 0);
+        spawnWaves.push(e.wave);
+      }
+    }
+  }
+  assert.strictEqual(sim.status, 'ended');
+  assert.strictEqual(sim.endReason, 'victory');
+  assert.strictEqual(sim.bossKills, 5);
+  assert.strictEqual(sim.minionKills, 0, 'BOSS挑战不应出现小兵');
+  assert.strictEqual(sim.totalMinionsSpawned, 0, '不应刷任何小兵');
+  const spawns = evs.filter(e => e.type === 'bossSpawn');
+  assert.strictEqual(spawns.length, 5, '应依次登场 5 个 BOSS');
+  assert.deepStrictEqual(spawnWaves, [1, 2, 3, 4, 5]);
+  assert.deepStrictEqual(spawnHps, [400, 464, 528, 592, 656], 'BOSS 应逐个变强');
+  assert.ok(spawns.every(e => e.bossTotal === 5 && e.bossIndex >= 1 && e.bossIndex <= 5));
+  assert.ok(evs.filter(e => e.type === 'waveClear').length >= 4, '击败 BOSS 间隙应有准备提示');
+  const rew = sim.settlePve('local', 1, () => 0.1);
+  assert.strictEqual(rew.baseGold, 350);
+  assert.strictEqual(rew.clearBonus, 350);
+  assert.strictEqual(rew.gold, 350, '通关应结算 350 金币');
+  assert.strictEqual(rew.bossRush, true);
+  assert.strictEqual(rew.bossTotal, 5);
+  assert.strictEqual(rew.bossKills, 5);
+  assert.strictEqual(rew.equips.length, 5, '5 个 BOSS 各必掉 1 件装备');
+});
+test('BOSS挑战：中途阵亡/退出不发放 350 金币通关奖励，已击败 BOSS 的装备照常结算', () => {
+  const sim = makeBossRushSim(1003);
+  // 打完第 1 只 BOSS 后立刻模拟阵亡
+  let guard = 0;
+  while (sim.bossKills < 1 && sim.status === 'running' && guard++ < 3000) { sim.update(1 / 30); sim.drainEvents(); }
+  assert.ok(sim.bossKills >= 1);
+  sim.end('defeat', null);
+  const rew = sim.settlePve('local', 1, () => 0.1);
+  assert.strictEqual(rew.clearBonus, 0, '未通关不应有 350 通关奖励');
+  assert.strictEqual(rew.gold, 0);
+  assert.strictEqual(rew.bossKills, 1);
+  assert.ok(rew.equips.length >= 1, '已击败 BOSS 的装备仍可结算');
+
+  const sim2 = makeBossRushSim(1004);
+  sim2.end('exit', null);
+  const rew2 = sim2.settlePve('local', 1, () => 0.1);
+  assert.strictEqual(rew2.clearBonus, 0);
+  assert.strictEqual(rew2.gold, 0);
+  assert.strictEqual(rew2.equips.length, 0);
+});
+test('BOSS挑战：350 金币通关奖励受重生/结算倍率影响（×1.5 → 525）', () => {
+  const sim = makeBossRushSim(1003);
+  let t = 0;
+  while (sim.status === 'running' && t < 120) { sim.update(1 / 30); t += 1 / 30; sim.drainEvents(); }
+  assert.strictEqual(sim.endReason, 'victory');
+  const rew = sim.settlePve('local', 1.5, () => 0.1);
+  assert.strictEqual(rew.baseGold, 350);
+  assert.strictEqual(rew.gold, 525);
+});
+
 console.log('== 单机 PVE 小局 ==');
 test('小局固定刷 10 小兵、无 BOSS、1 小兵 1 金币', () => {
   const sim = makePveSim({ id: 'small' }, { seed: 111 });

@@ -74,7 +74,7 @@
     s.stats = Object.assign({ runs: 0, kills: 0, pveWins: 0, pvpWins: 0 }, s.stats || {});
     s.tutorialSeen = !!s.tutorialSeen;
     s.speed2x = !!s.speed2x;
-    s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless') ? s.pveMode : 'endless';
+    s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless' || s.pveMode === 'bossrush') ? s.pveMode : 'endless';
     s.lineupBought = Math.max(0, Math.floor(Number(s.lineupBought) || 0));
     s.rebirths = Math.max(0, Math.floor(Number(s.rebirths) || 0));
     var cap0 = 2 + s.lineupBought;
@@ -649,6 +649,7 @@
     if (!b || b.finished || b.settled) return;
     var changed = (b.speed || 1) !== spd;
     b.speed = spd;
+    if (changed) b.hostSpeedRev = (b.hostSpeedRev || 0) + 1;
     save.speed2x = spd === 2;
     saveNow();
     updateSpeedBtn(b);
@@ -662,14 +663,14 @@
     if (b.type === 'guest') {
       var sess = b.session;
       b.remoteSpeed = target; // 乐观更新，等房主 state 广播确认全房间速度
-      b.speedPending = { spd: target, until: performance.now() + 6000, sentAt: performance.now(), startedAt: performance.now() };
+      b.speedPending = { spd: target, baseRev: b.hostSpeedRev || 0, until: performance.now() + 1200, sentAt: performance.now(), startedAt: performance.now() };
       save.speed2x = target === 2;
       saveNow();
       SFX('click');
       updateSpeedBtn(b);
       battleToast(target === 2 ? '⏩ 已切换到 2 倍速（全房间同步）' : '已切回 1 倍速（全房间同步）', '', 1000);
       if (sess && sess.client && sess.client.isOpen() && sess.roomTopic) {
-        sess.client.publish(sess.roomTopic, { t: 'speed', from: sess.id, spd: target, ts: Date.now() });
+        sess.client.publish(sess.roomTopic, { t: 'speed', from: sess.id, spd: target, baseRev: b.hostSpeedRev || 0, ts: Date.now() });
       }
       return;
     }
@@ -692,9 +693,9 @@
       respawn: $('pvpRespawn'), exit: $('btnExitBattle'), speedBtn: $('btnSpeed')
     };
     b.speed = (b.type === 'single' || b.type === 'host') ? (save.speed2x ? 2 : 1) : 1;
-    b.remoteSpeed = 1; b.hostSpeed = 1;
+    b.remoteSpeed = 1; b.hostSpeed = 1; b.hostSpeedRev = b.hostSpeedRev || 0;
     if (b.type === 'single') {
-      b.dom.title.textContent = '单机 PVE · ' + (b.config.label || '自定义');
+      b.dom.title.textContent = (b.config && b.config.bossRush) ? 'BOSS挑战' : ('单机 PVE · ' + (b.config.label || '自定义'));
       b.latest = b.sim.snapshot(false);
     } else {
       var tag = '公共中继 ' + (b.mode === 'pvp' ? 'PVP · 1v1' : ('PVE · ' + ((b.config && (b.config.label || '自定义')) || '自定义')));
@@ -735,7 +736,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.6.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.7.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -769,7 +770,11 @@
       var ev = evs[i];
       if (ev.type === 'wave') { if (ev.wave > 1) { battleToast('第 ' + ev.wave + ' 波来袭', '', 1200); SFX('wave'); } }
       else if (ev.type === 'waveClear') { if (ev.nextIn) battleToast('第 ' + ev.wave + ' 波清空', '', 900); }
-      else if (ev.type === 'bossSpawn') { battleToast('👑 BOSS 登场 · 冰霜巨像', 'boss', 2400); SFX('boss'); }
+      else if (ev.type === 'bossSpawn') {
+        if (b.config && b.config.bossRush) battleToast('👑 BOSS ' + Math.min(ev.bossIndex || ev.wave || 1, b.config.bossCount || 5) + '/' + (b.config.bossCount || 5) + ' 登场 · 冰霜巨像', 'boss', 2200);
+        else battleToast('👑 BOSS 登场 · 冰霜巨像', 'boss', 2400);
+        SFX('boss');
+      }
       else if (ev.type === 'drop') { battleToast('✨ 掉落装备：' + (ev.equip && ev.equip.name || '装备') + (online ? '（结算时 20% 保留）' : ''), 'gold', 2300); SFX('coin'); }
       else if (ev.type === 'materialDrop') { battleToast('🧩 材料掉落：' + (ev.material || '装甲') + ' ×' + (ev.amount || 1), 'gold', 2300); SFX('coin'); }
       else if (ev.type === 'shield') { battleToast('🛡 护盾展开 · 5 秒内减伤 75%', '', 1500); SFX('skill'); }
@@ -828,7 +833,7 @@
   function startSinglePve() {
     var sel = ensureSelection();
     if (!sel.unlocked) { toast('请先解锁该角色', 'err'); return; }
-    var modeId = (save.pveMode === 'small' || save.pveMode === 'big' || save.pveMode === 'endless') ? save.pveMode : 'big';
+    var modeId = (save.pveMode === 'small' || save.pveMode === 'big' || save.pveMode === 'endless' || save.pveMode === 'bossrush') ? save.pveMode : 'big';
     var cfg = Object.assign({}, Core.PVE_PRESETS[modeId]);
     var players = buildLocalPlayers();
     var sim = new Core.FrostSim({ mode: 'pve', seed: Core.makeSeed(), config: cfg, players: players });
@@ -838,7 +843,8 @@
     };
     SFX('click');
     openBattleScreen(b);
-    battleToast('单机 PVE · ' + cfg.label + ' · 阵容 ' + players.length + ' 人 · 死亡或退出都会结算', '', 2100);
+    if (cfg.bossRush) battleToast('单机 PVE · BOSS挑战 · 连续 5 个 BOSS · 通关 +350 金币', '', 2400);
+    else battleToast('单机 PVE · ' + cfg.label + ' · 阵容 ' + players.length + ' 人 · 死亡或退出都会结算', '', 2100);
   }
 
   function singleTeamIds(b) {
@@ -1143,7 +1149,10 @@
             if (sess.phase === 'battle' && !sess.guestGone) sess.guestInput = m;
           } else if (m.t === 'speed') {
             if (sess.phase === 'battle' && !sess.guestGone && battle && battle.session === sess) {
-              setHostBattleSpeed(battle, m.spd === 2 ? 2 : 1);
+              // 忽略基于旧房主速度版本的过期重发，避免覆盖房主刚手动切换的速度
+              if (m.baseRev == null || m.baseRev === (battle.hostSpeedRev || 0)) {
+                setHostBattleSpeed(battle, m.spd === 2 ? 2 : 1);
+              }
             }
           } else if (m.t === 'leave') {
             handlePeerLeave(sess, m);
@@ -1381,7 +1390,7 @@
     b.lastBroadcast = performance.now();
     var evs = b.pendingEvs || []; b.pendingEvs = [];
     b.latest = b.latest || b.sim.snapshot(false);
-    sess.client.publish(sess.roomTopic, { t: 'state', from: sess.id, s: b.latest, ev: evs, spd: b.speed || 1, ts: Date.now() });
+    sess.client.publish(sess.roomTopic, { t: 'state', from: sess.id, s: b.latest, ev: evs, spd: b.speed || 1, rev: b.hostSpeedRev || 0, ts: Date.now() });
   }
 
   function hostSettleGroup(b, ownerId, reason) {
@@ -1533,13 +1542,15 @@
   function onNetState(b, m) {
     if (!m || !m.s) return;
     b.target = m.s; b.lastStateRecv = performance.now();
+    if (m.rev != null) b.hostSpeedRev = m.rev;
     if (m.spd) {
       var spd = m.spd === 2 ? 2 : 1;
       b.hostSpeed = spd;
       var pend = b.speedPending;
       if (pend) {
         if (pend.spd === spd) { b.speedPending = null; b.remoteSpeed = spd; }
-        else if (performance.now() > pend.until || performance.now() - (pend.startedAt || 0) > 800) {
+        else if ((m.rev || 0) > (pend.baseRev || 0) || performance.now() > pend.until || performance.now() - (pend.startedAt || 0) > 800) {
+          // 房主速度版本更新（房主已手动切换）或等待超时：以房主权威速度为准
           b.speedPending = null; b.remoteSpeed = spd;
         }
       } else {
@@ -1680,7 +1691,7 @@
       } else if (now - (pend.sentAt || 0) > 450) {
         pend.sentAt = now;
         if (sess.client && sess.client.isOpen() && sess.roomTopic) {
-          sess.client.publish(sess.roomTopic, { t: 'speed', from: sess.id, spd: pend.spd, ts: Date.now() });
+          sess.client.publish(sess.roomTopic, { t: 'speed', from: sess.id, spd: pend.spd, baseRev: pend.baseRev != null ? pend.baseRev : (b.hostSpeedRev || 0), ts: Date.now() });
         }
       }
     }
@@ -1719,8 +1730,12 @@
     var online = b.type === 'host' || b.type === 'guest' || b.type === 'net';
     // 副标题
     var sub = '';
+    var isBossRush = !!(b.config && b.config.bossRush);
     if (isPvp) {
       sub = '先拿 ' + (st.pvp ? st.pvp.target : 3) + ' 杀获胜 · 剩余 ' + Math.ceil(st.pvp ? st.pvp.timeLeft : 0) + ' 秒';
+    } else if (isBossRush) {
+      var bt = b.config.bossCount || 5;
+      sub = '第 ' + Math.min(st.wave || 1, bt) + '/' + bt + ' 个 BOSS · 已击败 ' + (st.bossKills || 0) + '/' + bt + (st.waveDelay > 0 ? ' · 准备中' : '');
     } else if (st.infinite) {
       if (st.phase === 'boss') sub = '👑 BOSS 战 · 第 ' + st.wave + ' 波（无尽）';
       else sub = '无尽 · 第 ' + (st.wave || 1) + ' 波 · 小兵 ' + (st.minionKills || 0) + (st.waveDelay > 0 ? ' · 下一波准备中' : '');
@@ -1738,6 +1753,10 @@
       var meKills = me ? (me.kills || 0) : 0;
       var opp = (st.players || []).find(function (p) { return (p.owner || p.id) !== b.ownerId && p.id !== b.myId; });
       scoreText = '你 ' + meKills + ' : ' + (opp ? (opp.kills || 0) : 0) + ' 对手';
+    } else if (isBossRush) {
+      var btGold = finalGoldFor(b.config.clearGold || 350, 1);
+      var btKills = st.bossKills || 0, btTotal = b.config.bossCount || 5;
+      scoreText = '通关 +' + btGold + ' 金币' + (btKills >= btTotal ? '（已通关）' : '') + (rebirthCount() > 0 ? ' · 重生' + rebirthMultLabel() : '');
     } else if (online) {
       scoreText = '金币 +' + finalGoldFor(st.minionKills || 0, 0.2) + '（×0.2' + (rebirthCount() > 0 ? ' · 重生' + rebirthMultLabel() : '') + '）';
     } else {
@@ -1898,9 +1917,16 @@
       exit: { icon: '🚪', cls: '', title: '已退出并结算', sub: '已按当前进度结算本局奖励' },
       end: { icon: '🏁', cls: '', title: '对局已结算', sub: '本局奖励已入账' }
     }[reason] || { icon: '🏁', cls: '', title: '结算完成', sub: '' };
-    if (reason === 'defeat' && o.simWave) meta.sub = '倒在了第 ' + o.simWave + '/' + (o.simWaves || '?') + ' 波，已获得的奖励照常结算';
+    var isBossRush = !!(cfg.bossRush || reward.bossRush);
+    var bossTotal = cfg.bossCount || reward.bossTotal || 5;
+    if (isBossRush) {
+      if (reason === 'victory') meta.sub = '已击败全部 ' + bossTotal + ' 个 BOSS，350 金币通关奖励已入账';
+      else if (reason === 'defeat') meta.sub = '倒在了第 ' + Math.min(o.simWave || 1, bossTotal) + '/' + bossTotal + ' 个 BOSS，未通关不发放 350 金币奖励';
+      else if (reason === 'exit') meta.sub = '中途退出 BOSS挑战，未通关不发放 350 金币奖励';
+    } else if (reason === 'defeat' && o.simWave) meta.sub = '倒在了第 ' + o.simWave + '/' + (o.simWaves || '?') + ' 波，已获得的奖励照常结算';
     var titlePrefix = online ? '联机 PVE' : '单机 PVE';
     var subLine = titlePrefix + ' · ' + (cfg.label || '自定义') + (reward.infinite ? ' · 无尽模式' : '') + ' · 击杀小兵 ' + (reward.minionKills != null ? reward.minionKills : 0) + (reward.totalMinions ? '/' + reward.totalMinions : '') + ' · BOSS ' + (reward.bossKills || 0);
+    if (isBossRush) subLine = '单机 PVE · BOSS挑战 · 击败 BOSS ' + (reward.bossKills || 0) + '/' + bossTotal + (reward.clearBonus ? ' · 通关奖励 +350 金币' : ' · 未获得 350 金币通关奖励');
     var equips = reward.equips || [];
     var equipHtml;
     if (equips.length) {
@@ -1919,6 +1945,13 @@
       math = '<div class="settle-math">联机 PVE 奖励 ×0.2：小兵 ' + base + ' 只 × 0.2 → 基础金币 ' + modeGold +
         (reward.rebirthMult && reward.rebirthMult > 1 ? '，再 × 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) + ' → 金币 <b>' + (reward.gold || 0) + '</b>' : ' → 金币 <b>' + (reward.gold || 0) + '</b>') +
         '（向下取整）；BOSS 装备每件按 20% 概率保留' + (reward.dropsLost > 0 ? '，本次有 ' + reward.dropsLost + ' 件未保留' : '') + '。</div>';
+    } else if (isBossRush) {
+      var clear = reward.clearBonus || 0;
+      if (reward.rebirthMult && reward.rebirthMult > 1) {
+        math = '<div class="settle-math">BOSS挑战：' + (clear ? '通关奖励 ' + clear + ' 金币 × 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) + ' → 金币 <b>' + (reward.gold || 0) + '</b>（向下取整）' : '未击败全部 ' + bossTotal + ' 个 BOSS，不发放 350 金币通关奖励') + '；已击败 BOSS 掉落的装备照常结算。</div>';
+      } else {
+        math = '<div class="settle-math">' + (clear ? 'BOSS挑战通关奖励 350 金币已全额发放（×1）；5 个 BOSS 的装备掉落照常进入背包。' : '未击败全部 ' + bossTotal + ' 个 BOSS，不发放 350 金币通关奖励；已击败 BOSS 掉落的装备照常结算。') + '</div>';
+      }
     } else {
       if (reward.rebirthMult && reward.rebirthMult > 1) {
         math = '<div class="settle-math">单机 PVE：基础金币 ' + (reward.modeGold != null ? reward.modeGold : (reward.gold || 0)) + ' × 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) + ' → 金币 <b>' + (reward.gold || 0) + '</b>（向下取整）；击杀、阵亡或主动退出都会保留已获得的奖励。</div>';
@@ -1944,7 +1977,7 @@
         '<p class="settle-sub">' + esc(subLine) + '</p>' +
       '</div>' +
       '<div class="settle-rewards">' +
-        '<div class="reward-row"><div class="reward-ico">🪙</div><div class="reward-main"><div class="reward-label">金币（1 小兵 = 1 金币' + (reward.rebirthMult && reward.rebirthMult > 1 ? ' · 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) : '') + '）</div><div class="reward-val gold">+' + (reward.gold || 0) + ' 金币</div></div></div>' +
+        '<div class="reward-row"><div class="reward-ico">🪙</div><div class="reward-main"><div class="reward-label">' + (isBossRush ? '金币（BOSS挑战通关奖励 350 金币' + (reward.rebirthMult && reward.rebirthMult > 1 ? ' · 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) : '') + '）' : '金币（1 小兵 = 1 金币' + (reward.rebirthMult && reward.rebirthMult > 1 ? ' · 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) : '') + '）') + '</div><div class="reward-val gold">+' + (reward.gold || 0) + ' 金币</div></div></div>' +
         '<div class="reward-row"><div class="reward-ico">⚔️</div><div class="reward-main"><div class="reward-label">BOSS 装备</div>' + equipHtml + '</div></div>' +
         '<div class="reward-row"><div class="reward-ico">🧩</div><div class="reward-main"><div class="reward-label">BOSS 材料（25% 概率掉「装甲」×1）</div>' + matHtml + '</div></div>' +
       '</div>' + math + auto +
@@ -2066,6 +2099,7 @@
         '<li><b>小局</b>：5 波 × 2 = 10 小兵，没有 BOSS。</li>' +
         '<li><b>大局</b>：5 波 × 4 = 20 小兵，第 5 波后 1 只 BOSS，BOSS 必掉 1 件装备。</li>' +
         '<li><b>无尽·高局</b>（新存档默认）：无限波次，每 5 波 1 只 BOSS，强度持续提升，不会自动通关。</li>' +
+        '<li><b>BOSS挑战</b>：连续挑战 5 个 BOSS（无小兵），全部击败通关奖励 <b>350 金币</b>；中途阵亡或退出不发放通关奖励。</li>' +
         '<li>1 小兵 = 1 金币；BOSS 必掉 1 件装备，另有 25% 概率掉落「装甲」×1（用于解锁「盔甲」）。</li>' +
         '<li>主页「🔥 重生」：首次 500 金币、之后每次 +500，并把当前金币清零；每次重生让金币倍率 +0.5×，无上限。</li>' +
         '</ul>'
@@ -2298,7 +2332,7 @@
         try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { el.scrollIntoView(); }
         el.classList.remove('pulse-card'); void el.offsetWidth; el.classList.add('pulse-card');
       }
-      toast('已定位到单机 PVE：选择小局 / 大局 / 无尽后开始');
+      toast('已定位到单机 PVE：选择小局 / 大局 / 无尽 / BOSS挑战后开始');
     });
     $('btnPveMatch').addEventListener('click', function () { SFX('click'); openMatchModal('pve'); });
     $('btnPvpMatch').addEventListener('click', function () { SFX('click'); openMatchModal('pvp'); });
@@ -2309,7 +2343,7 @@
     // 模式卡片
     $('modeCards').addEventListener('click', function (e) {
       var card = e.target.closest('.mode-card'); if (!card) return;
-      var m = card.getAttribute('data-mode'); if (m !== 'small' && m !== 'big' && m !== 'endless') return;
+      var m = card.getAttribute('data-mode'); if (m !== 'small' && m !== 'big' && m !== 'endless' && m !== 'bossrush') return;
       save.pveMode = m; saveNow(); SFX('click'); renderModeCards();
     });
 
@@ -2374,7 +2408,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.6.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.7.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();

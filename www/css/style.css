@@ -634,7 +634,7 @@ code {
 /* ============================================================
  * v2.0：阵容 / 扩容 / 无尽模式 / 雪人双技能
  * ============================================================ */
-.mode-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.mode-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .lineup-panel { margin: 0 0 12px; padding: 10px 11px; border-radius: 14px; border: 1px solid rgba(126, 232, 255, 0.22); background: linear-gradient(150deg, rgba(24, 62, 104, 0.62), rgba(7, 20, 40, 0.82)); }
 .lineup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .lineup-title { font-size: 14px; font-weight: 800; letter-spacing: 0.5px; color: #e9f9ff; }
