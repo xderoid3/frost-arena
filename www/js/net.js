@@ -29,7 +29,7 @@
         try { ws.close(); } catch (e) {}
         self.onStatus('error', { message: '连接超时' });
         reject(new Error('连接服务器超时'));
-      }, timeoutMs || 9000);
+      }, timeoutMs || 15000);
       ws.onopen = function () {
         if (settled) return;
         settled = true; clearTimeout(timer);
