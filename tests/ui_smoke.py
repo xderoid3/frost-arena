@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""雪境乱斗 v2.7 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / BOSS挑战 5 BOSS +350 金币 / BOSS 25% 材料掉落 / 无尽 PVE / 公共免费中继联机 PVE + PVP
+"""雪境乱斗 v2.8 前端端到端冒烟测试（Playwright + Chromium 无头）
+覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / BOSS挑战 5 BOSS +350 金币 / BOSS挑战每日 3 次上限与跨日重置 / BOSS 25% 材料掉落 / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
 import re, sys, time
 from playwright.sync_api import sync_playwright
@@ -50,7 +50,7 @@ with sync_playwright() as p:
     page.click("#tutNext"); page.wait_for_timeout(150)
     check(page.locator("#tutStepLabel").inner_text() == "第 2 / 6 步" and "上限 ∞" in page.locator("#modalCard").inner_text() and "上阵 +1" in page.locator("#modalCard").inner_text(), "教程第 2 步：无限阵容 / 重复上阵 / 每次 +100")
     page.click("#tutNext"); page.wait_for_timeout(150)
-    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "重生" in page.locator("#modalCard").inner_text() and "25%" in page.locator("#modalCard").inner_text() and "装甲" in page.locator("#modalCard").inner_text() and "BOSS挑战" in page.locator("#modalCard").inner_text() and "350 金币" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽、BOSS挑战 350 金币、重生与 BOSS 25% 掉装甲")
+    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "重生" in page.locator("#modalCard").inner_text() and "25%" in page.locator("#modalCard").inner_text() and "装甲" in page.locator("#modalCard").inner_text() and "BOSS挑战" in page.locator("#modalCard").inner_text() and "350 金币" in page.locator("#modalCard").inner_text() and "每天最多挑战" in page.locator("#modalCard").inner_text() and "3 次" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽、BOSS挑战 350 金币与每日 3 次、重生与 BOSS 25% 掉装甲")
     page.click("#tutNext"); page.wait_for_timeout(150)
     check("雪球狂砸" in page.locator("#modalCard").inner_text() and "5 秒" in page.locator("#modalCard").inner_text() and "极寒暴雪" in page.locator("#modalCard").inner_text() and "盔甲" in page.locator("#modalCard").inner_text() and "旋劈" in page.locator("#modalCard").inner_text() and "护盾" in page.locator("#modalCard").inner_text() and "75%" in page.locator("#modalCard").inner_text() and "熔岩弓箭手" in page.locator("#modalCard").inner_text() and "熔岩箭雨" in page.locator("#modalCard").inner_text() and "熔岩爆裂" in page.locator("#modalCard").inner_text(), "教程第 4 步：雪人 / 盔甲 / 熔岩弓箭手双技能")
     page.click("#tutNext"); page.wait_for_timeout(150)
@@ -67,7 +67,7 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.7.0", "页脚版本 v2.7.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.8.0", "页脚版本 v2.8.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 6, "首页角色卡 = 6（弓箭手/剑士/前锋/雪人/盔甲/熔岩弓箭手）")
@@ -82,7 +82,7 @@ with sync_playwright() as p:
     check(page.locator(".mode-card.active").get_attribute("data-mode") == "endless", "默认选中「无尽·高局」")
     check("无尽" in page.locator("#startModeLabel").inner_text(), "开始按钮默认显示 无尽·高局")
     bc = page.locator('.mode-card[data-mode="bossrush"]').inner_text()
-    check("BOSS挑战" in bc and "5 个 BOSS" in bc and "350 金币" in bc, "BOSS挑战模式卡：5 个 BOSS / 通关 350 金币")
+    check("BOSS挑战" in bc and "5 个 BOSS" in bc and "350 金币" in bc and "今日剩余 3/3 次" in bc, "BOSS挑战模式卡：5 个 BOSS / 通关 350 金币 / 今日剩余 3/3 次")
     check(page.locator("#heroSkill2Box").is_visible() is False, "弓箭手无第二技能，技能2 隐藏")
 
     print("== 主页重生：消耗 500→1000→1500…，金币清零，倍率每次 +0.5× 无上限 ==")
@@ -479,8 +479,10 @@ with sync_playwright() as p:
     }""")
     page6.reload(wait_until="load"); page6.wait_for_timeout(700)
     check(page6.locator(".mode-card").count() == 4 and page6.locator(".mode-card.active").get_attribute("data-mode") == "bossrush" and "BOSS挑战" in page6.locator("#startModeLabel").inner_text(), "存档恢复 BOSS挑战模式并高亮模式卡")
+    check("今日剩余 3/3 次" in page6.locator("#bossRushDailyBadge").inner_text() and "今日剩余 3/3 次" in page6.locator("#btnStartPve").inner_text() and not page6.locator("#btnStartPve").is_disabled(), "BOSS挑战初始每日次数 3/3，开始按钮可用并展示剩余次数")
     page6.click("#btnStartPve"); page6.wait_for_timeout(600)
     check(in_battle(page6) and page6.locator("#battleTitle").inner_text().strip() == "BOSS挑战", "进入单机 PVE · BOSS挑战")
+    check(page6.evaluate("JSON.parse(localStorage.getItem('frost_arena_save_v1')).bossRushDaily.used") == 1, "开始 BOSS挑战即消耗 1 次（used=1）")
     check("第 1/5 个 BOSS" in page6.locator("#battleSub").inner_text() and "0/5" in page6.locator("#battleSub").inner_text(), "BOSS挑战 HUD：第 1/5 个 BOSS / 已击败 0/5")
     check("通关 +350 金币" in page6.locator("#battleScore").inner_text(), "BOSS挑战 HUD 显示通关 +350 金币")
     page6.click("#btnExitBattle"); page6.wait_for_timeout(300)
@@ -489,7 +491,9 @@ with sync_playwright() as p:
     check("未通关" in t6exit and "+0 金币" in t6exit and "不发放 350 金币" in t6exit, "BOSS挑战中途退出不发放 350 金币：" + t6exit.replace("\n", " / ")[:130])
     page6.click("#settleOkBtn"); page6.wait_for_timeout(450)
     check(page6.locator("#chipGold").inner_text() == "0", "中途退出金币保持 0")
+    check("今日剩余 2/3 次" in page6.locator("#bossRushDailyBadge").inner_text() and "今日剩余 2/3 次" in page6.locator("#btnStartPve").inner_text(), "中途退出不返还次数：回到主页显示今日剩余 2/3 次")
     page6.click("#btnStartPve"); page6.wait_for_timeout(550)
+    check(page6.evaluate("JSON.parse(localStorage.getItem('frost_arena_save_v1')).bossRushDaily.used") == 2, "第二次开始 BOSS挑战消耗至 used=2")
     page6.click("#btnSpeed"); page6.wait_for_timeout(100)
     won6 = wait_for(page6, lambda pg: pg.locator("#settleOkBtn").count() > 0, timeout=90000)
     t6 = page6.locator("#modalCard").inner_text() if won6 else ""
@@ -502,6 +506,35 @@ with sync_playwright() as p:
         bag6 = page6.locator("#modalCard").inner_text()
         check("背包与装备" in bag6, "BOSS挑战通关后可打开背包查看 BOSS 装备")
         page6.keyboard.press("Escape"); page6.wait_for_timeout(150)
+        check("今日剩余 1/3 次" in page6.locator("#bossRushDailyBadge").inner_text() and "今日剩余 1/3 次" in page6.locator("#btnStartPve").inner_text() and not page6.locator("#btnStartPve").is_disabled(), "通关后回到主页：今日剩余 1/3 次，仍可再挑战 1 次")
+        # 第 3 次：开始后立刻退出，次数用尽
+        page6.click("#btnStartPve"); page6.wait_for_timeout(550)
+        check(in_battle(page6) and page6.evaluate("JSON.parse(localStorage.getItem('frost_arena_save_v1')).bossRushDaily.used") == 3, "第 3 次 BOSS挑战正常进入，used=3")
+        page6.click("#btnExitBattle"); page6.wait_for_timeout(300)
+        page6.click("#confirmOkBtn"); page6.wait_for_timeout(450)
+        page6.click("#settleOkBtn"); page6.wait_for_timeout(450)
+        check(page6.locator("#app").is_visible(), "第 3 次退出后返回主页")
+        check("今日次数已用完" in page6.locator("#bossRushDailyBadge").inner_text() and page6.locator(".mode-card[data-mode=bossrush]").get_attribute("class").find("exhausted") >= 0, "次数用尽：模式卡显示今日次数已用完并置灰")
+        check(page6.locator("#btnStartPve").is_disabled() and "今日次数已用完" in page6.locator("#btnStartPve").inner_text() and "明日 0 点重置" in page6.locator("#btnStartPve").inner_text(), "次数用尽：开始按钮禁用并提示明日 0 点重置")
+        # 强行解除禁用点击，逻辑层同样拦截
+        page6.evaluate("document.getElementById('btnStartPve').disabled=false; document.getElementById('btnStartPve').click();")
+        page6.wait_for_timeout(350)
+        check(not in_battle(page6) and "今日 BOSS挑战次数已用完" in page6.locator("#toastRoot").inner_text() and page6.evaluate("JSON.parse(localStorage.getItem('frost_arena_save_v1')).bossRushDaily.used") == 3, "逻辑层拦截第 4 次挑战：不进入战斗、不增加次数、提示今日次数已用完")
+        # 其他单机模式不受 BOSS挑战每日次数限制
+        page6.click('.mode-card[data-mode="small"]'); page6.wait_for_timeout(150)
+        check(not page6.locator("#btnStartPve").is_disabled() and "小局" in page6.locator("#startModeLabel").inner_text() and "今日剩余" not in page6.locator("#btnStartPve").inner_text(), "次数用尽只限制 BOSS挑战：切到小局按钮恢复可用且不显示次数")
+        page6.click('.mode-card[data-mode="bossrush"]'); page6.wait_for_timeout(150)
+        check(page6.locator("#btnStartPve").is_disabled() and "今日次数已用完" in page6.locator("#btnStartPve").inner_text(), "切回 BOSS挑战仍为次数用尽禁用状态")
+        # 跨日重置：把记录日期改为昨天，刷新后恢复 3/3
+        page6.evaluate("""() => {
+          const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}');
+          s.bossRushDaily={date:'2000-01-01', used:3}; localStorage.setItem(k, JSON.stringify(s));
+        }""")
+        page6.reload(wait_until="load"); page6.wait_for_timeout(700)
+        check("今日剩余 3/3 次" in page6.locator("#bossRushDailyBadge").inner_text() and "今日剩余 3/3 次" in page6.locator("#btnStartPve").inner_text() and not page6.locator("#btnStartPve").is_disabled(), "跨日重置：旧日期记录刷新后恢复今日 3/3 次且按钮可用")
+        check(page6.evaluate("(() => { const d=JSON.parse(localStorage.getItem('frost_arena_save_v1')).bossRushDaily; const n=new Date(); const t=n.getFullYear()+'-'+('0'+(n.getMonth()+1)).slice(-2)+'-'+('0'+n.getDate()).slice(-2); return d.date===t && d.used===0; })()"), "跨日重置写回今天日期且 used=0")
+        page6.click("#btnStartPve"); page6.wait_for_timeout(550)
+        check(in_battle(page6) and page6.locator("#battleTitle").inner_text().strip() == "BOSS挑战", "跨日重置后可再次进入 BOSS挑战")
     ctx6.close()
 
     page.screenshot(path="/tmp/frost_home_v2.png", full_page=False)

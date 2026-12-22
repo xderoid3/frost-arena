@@ -11,6 +11,11 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
   var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
   var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava'];
+  var BOSS_RUSH_DAILY_LIMIT = 3;
+  function todayKey(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
   function totalMaterials(profile) {
     var t = 0, m = (profile && profile.materials) || {};
     for (var k in m) if (Object.prototype.hasOwnProperty.call(m, k)) t += (Number(m[k]) || 0);
@@ -56,6 +61,7 @@
       name: '玩家' + Math.floor(1000 + Math.random() * 9000),
       stats: { runs: 0, kills: 0, pveWins: 0, pvpWins: 0 },
       tutorialSeen: false,
+      bossRushDaily: { date: '', used: 0 },
       speed2x: false,
       muted: false
     };
@@ -73,6 +79,9 @@
     if (s.equipped && !s.equipment.some(function (e) { return e.uid === s.equipped; })) s.equipped = null;
     s.stats = Object.assign({ runs: 0, kills: 0, pveWins: 0, pvpWins: 0 }, s.stats || {});
     s.tutorialSeen = !!s.tutorialSeen;
+    if (!s.bossRushDaily || typeof s.bossRushDaily !== 'object') s.bossRushDaily = { date: '', used: 0 };
+    s.bossRushDaily.date = typeof s.bossRushDaily.date === 'string' ? s.bossRushDaily.date : '';
+    s.bossRushDaily.used = clamp(Math.floor(Number(s.bossRushDaily.used) || 0), 0, BOSS_RUSH_DAILY_LIMIT);
     s.speed2x = !!s.speed2x;
     s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless' || s.pveMode === 'bossrush') ? s.pveMode : 'endless';
     s.lineupBought = Math.max(0, Math.floor(Number(s.lineupBought) || 0));
@@ -106,6 +115,18 @@
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
   }
   var save = loadSave();
+  function bossRushDailyState() {
+    var today = todayKey();
+    var d = save.bossRushDaily;
+    if (!d || typeof d !== 'object' || d.date !== today) {
+      save.bossRushDaily = { date: today, used: 0 };
+      saveNow();
+    } else {
+      save.bossRushDaily.used = clamp(Math.floor(Number(d.used) || 0), 0, BOSS_RUSH_DAILY_LIMIT);
+    }
+    var used = save.bossRushDaily.used;
+    return { date: today, used: used, remaining: BOSS_RUSH_DAILY_LIMIT - used, limit: BOSS_RUSH_DAILY_LIMIT };
+  }
 
   /* ============================================================
    * 音效（WebAudio 合成，无外部资源）
@@ -512,9 +533,31 @@
   }
   function renderModeCards() {
     if (!Core.PVE_PRESETS[save.pveMode]) save.pveMode = 'big';
-    document.querySelectorAll('.mode-card').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-mode') === save.pveMode); });
+    var daily = bossRushDailyState();
+    var exhausted = daily.remaining <= 0;
+    document.querySelectorAll('.mode-card').forEach(function (el) {
+      var isBoss = el.getAttribute('data-mode') === 'bossrush';
+      el.classList.toggle('active', el.getAttribute('data-mode') === save.pveMode);
+      if (isBoss) el.classList.toggle('exhausted', exhausted);
+    });
+    var badge = $('bossRushDailyBadge');
+    if (badge) {
+      badge.textContent = exhausted ? '今日次数已用完 · 明日 0 点重置' : ('今日剩余 ' + daily.remaining + '/' + daily.limit + ' 次');
+      badge.classList.toggle('empty', exhausted);
+    }
     var p = Core.PVE_PRESETS[save.pveMode] || Core.PVE_PRESETS.big;
-    $('startModeLabel').textContent = p.label;
+    var btn = $('btnStartPve'), prefix = $('startBtnPrefix'), label = $('startModeLabel'), suffix = $('startBtnSuffix');
+    if (p.bossRush && exhausted) {
+      if (prefix) prefix.textContent = '🚫 ';
+      if (label) label.textContent = '今日次数已用完';
+      if (suffix) suffix.textContent = '（明日 0 点重置）';
+      if (btn) { btn.disabled = true; btn.title = 'BOSS挑战每天最多 3 次，明日 0 点重置'; }
+    } else {
+      if (prefix) prefix.textContent = '❄ 开始单机 PVE · ';
+      if (label) label.textContent = p.label;
+      if (suffix) suffix.textContent = (p.bossRush ? '（今日剩余 ' + daily.remaining + '/' + daily.limit + ' 次）' : '');
+      if (btn) { btn.disabled = false; btn.title = ''; }
+    }
   }
   function renderEquip() {
     var eq = equippedItem();
@@ -736,7 +779,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.7.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.8.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -835,6 +878,18 @@
     if (!sel.unlocked) { toast('请先解锁该角色', 'err'); return; }
     var modeId = (save.pveMode === 'small' || save.pveMode === 'big' || save.pveMode === 'endless' || save.pveMode === 'bossrush') ? save.pveMode : 'big';
     var cfg = Object.assign({}, Core.PVE_PRESETS[modeId]);
+    if (cfg.bossRush) {
+      var daily = bossRushDailyState();
+      if (daily.remaining <= 0) {
+        SFX('lose');
+        toast('今日 BOSS挑战次数已用完（每天 3 次，明日 0 点重置）', 'err');
+        renderModeCards();
+        return;
+      }
+      save.bossRushDaily = { date: daily.date, used: daily.used + 1 };
+      saveNow();
+      renderModeCards();
+    }
     var players = buildLocalPlayers();
     var sim = new Core.FrostSim({ mode: 'pve', seed: Core.makeSeed(), config: cfg, players: players });
     var b = {
@@ -843,7 +898,10 @@
     };
     SFX('click');
     openBattleScreen(b);
-    if (cfg.bossRush) battleToast('单机 PVE · BOSS挑战 · 连续 5 个 BOSS · 通关 +350 金币', '', 2400);
+    if (cfg.bossRush) {
+      var left = bossRushDailyState().remaining;
+      battleToast('单机 PVE · BOSS挑战 · 连续 5 个 BOSS · 通关 +350 金币 · 今日剩余 ' + left + '/3 次', '', 2600);
+    }
     else battleToast('单机 PVE · ' + cfg.label + ' · 阵容 ' + players.length + ' 人 · 死亡或退出都会结算', '', 2100);
   }
 
@@ -2099,7 +2157,7 @@
         '<li><b>小局</b>：5 波 × 2 = 10 小兵，没有 BOSS。</li>' +
         '<li><b>大局</b>：5 波 × 4 = 20 小兵，第 5 波后 1 只 BOSS，BOSS 必掉 1 件装备。</li>' +
         '<li><b>无尽·高局</b>（新存档默认）：无限波次，每 5 波 1 只 BOSS，强度持续提升，不会自动通关。</li>' +
-        '<li><b>BOSS挑战</b>：连续挑战 5 个 BOSS（无小兵），全部击败通关奖励 <b>350 金币</b>；中途阵亡或退出不发放通关奖励。</li>' +
+        '<li><b>BOSS挑战</b>：连续挑战 5 个 BOSS（无小兵），全部击败通关奖励 <b>350 金币</b>；中途阵亡或退出不发放通关奖励。每天最多挑战 <b>3 次</b>，以开战时消耗 1 次为准，每日 0 点重置。</li>' +
         '<li>1 小兵 = 1 金币；BOSS 必掉 1 件装备，另有 25% 概率掉落「装甲」×1（用于解锁「盔甲」）。</li>' +
         '<li>主页「🔥 重生」：首次 500 金币、之后每次 +500，并把当前金币清零；每次重生让金币倍率 +0.5×，无上限。</li>' +
         '</ul>'
@@ -2345,6 +2403,7 @@
       var card = e.target.closest('.mode-card'); if (!card) return;
       var m = card.getAttribute('data-mode'); if (m !== 'small' && m !== 'big' && m !== 'endless' && m !== 'bossrush') return;
       save.pveMode = m; saveNow(); SFX('click'); renderModeCards();
+      if (m === 'bossrush') { var d = bossRushDailyState(); if (d.remaining <= 0) toast('今日 BOSS挑战次数已用完（每天 3 次，明日 0 点重置）', 'err'); }
     });
 
     // 阵容扩容 / 阵容 chip
@@ -2408,11 +2467,12 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.7.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.8.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
     setInterval(checkServerStatus, 60000);
+    setInterval(function () { if (!battle) renderModeCards(); }, 30000);
     if (!save.tutorialSeen) setTimeout(function () { if (!modalOpen() && !battle) openTutorial(0); }, 80);
   }
 
