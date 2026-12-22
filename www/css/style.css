@@ -591,3 +591,31 @@ code {
   0%, 100% { box-shadow: var(--shadow); }
   35% { box-shadow: 0 0 0 2px var(--cyan), 0 0 42px rgba(100, 220, 255, 0.45); }
 }
+
+/* ============================================================
+ * v2.0：阵容 / 扩容 / 无尽模式 / 雪人双技能
+ * ============================================================ */
+.mode-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lineup-panel { margin: 0 0 12px; padding: 10px 11px; border-radius: 14px; border: 1px solid rgba(126, 232, 255, 0.22); background: linear-gradient(150deg, rgba(24, 62, 104, 0.62), rgba(7, 20, 40, 0.82)); }
+.lineup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.lineup-title { font-size: 14px; font-weight: 800; letter-spacing: 0.5px; color: #e9f9ff; }
+.lineup-count { display: inline-block; margin-left: 5px; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; color: #042133; background: linear-gradient(135deg, #9bf1ff, #55b8ff); font-variant-numeric: tabular-nums; }
+.lineup-chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 9px 0 6px; }
+.lineup-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #e9f9ff; background: rgba(10, 32, 58, 0.85); border: 1px solid rgba(126, 207, 255, 0.25); cursor: pointer; user-select: none; }
+.lineup-chip.main { border-color: var(--gold); color: #fff3c9; background: rgba(86, 68, 24, 0.55); box-shadow: 0 0 0 1px rgba(255, 214, 107, 0.25); }
+.lineup-chip .chip-x { border: 0; background: rgba(255, 120, 140, 0.18); color: #ffc0cb; width: 17px; height: 17px; border-radius: 50%; font-size: 10px; line-height: 1; cursor: pointer; padding: 0; }
+.lineup-chip .chip-x:hover { background: rgba(255, 120, 140, 0.38); }
+.lineup-note { margin: 2px 0 0; font-size: 11px; color: var(--dim); line-height: 1.55; }
+.char-card.in-lineup { border-color: rgba(75, 227, 168, 0.38); }
+.char-lineup-tag { font-size: 11px; color: #8ff5cf; font-weight: 700; }
+.char-action-row { display: flex; align-items: center; gap: 7px; margin-top: auto; }
+.char-action-row .char-lineup-tag { flex: 1; }
+.char-lineup-btn { flex: 0 0 auto; padding: 4px 10px; }
+.skill-box-sub { margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(126, 207, 255, 0.2); }
+.skill-tag-2 { color: #ffd98a; }
+.skill-btn2 { background: radial-gradient(circle at 35% 28%, #fff4d6, #ffc86b 48%, #e07a2f 100%); border-color: rgba(255, 214, 130, 0.75); box-shadow: 0 10px 30px rgba(255, 160, 70, 0.42), inset 0 2px 6px rgba(255, 255, 255, 0.7); }
+.skill-btn2.hidden { display: none; }
+@media (max-width: 620px) {
+  .mode-cards { grid-template-columns: 1fr; }
+  .lineup-head { align-items: flex-start; }
+}

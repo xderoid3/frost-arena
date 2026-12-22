@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""雪境乱斗前端端到端冒烟测试（Playwright + Chromium 无头）"""
-import json, sys, time
+"""雪境乱斗 v2.0 前端端到端冒烟测试（Playwright + Chromium 无头）
+覆盖：主页 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
+"""
+import sys, time
 from playwright.sync_api import sync_playwright
 
-BASE = "http://localhost:8090/index.html"
+BASE = "http://127.0.0.1:8090/index.html"
 errors = []
 
 def hook(page, tag):
@@ -15,24 +17,43 @@ def check(cond, msg):
     if not cond:
         errors.append("ASSERT FAIL: " + msg)
 
+def wait_for(page, fn, timeout=12000, step=200):
+    end = time.time() + timeout / 1000.0
+    while time.time() < end:
+        try:
+            if fn(page):
+                return True
+        except Exception:
+            pass
+        page.wait_for_timeout(step)
+    return False
+
+def in_battle(page):
+    return page.locator("#battleScreen").is_visible() and not page.locator("#app").is_visible()
+
 with sync_playwright() as p:
-    browser = p.chromium.launch(headless=True, executable_path="/usr/local/bin/chromium", args=["--no-sandbox", "--disable-dev-shm-usage", "--use-gl=swiftshader"])
+    browser = p.chromium.launch(headless=True, executable_path="/usr/local/bin/chromium",
+                                args=["--no-sandbox", "--disable-dev-shm-usage", "--use-gl=swiftshader"])
     ctx = browser.new_context(viewport={"width": 420, "height": 900})
     page = ctx.new_page(); hook(page, "A")
     page.goto(BASE, wait_until="load")
     page.wait_for_timeout(900)
 
-    # 1. 首页
+    print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 4, "首页角色卡 = 4（弓箭手/剑士/前锋/雪人）")
-    check(page.locator("#roster .char-card.selected").count() == 1, "默认选中 1 个角色")
+    check(page.locator("#roster .char-card.selected").count() == 1, "默认选中 1 个主战角色")
     check(page.locator("#roster .char-card.locked").count() == 1, "雪人初始为锁定状态")
     check(page.locator("#heroName").inner_text() == "弓箭手", "英雄预览显示弓箭手")
+    check(page.locator("#lineupCount").inner_text() == "1/2", "默认阵容容量 2，当前 1/2")
+    check(page.locator("#lineupChips .lineup-chip.main").count() == 1, "阵容面板显示 1 名主战")
+    check(page.locator(".mode-card").count() == 3, "单机模式卡 = 3（小局 / 大局 / 无尽）")
+    check(page.locator(".mode-card.active").get_attribute("data-mode") == "endless", "默认选中「无尽·高局」")
+    check("无尽" in page.locator("#startModeLabel").inner_text(), "开始按钮默认显示 无尽·高局")
+    check(page.locator("#heroSkill2Box").is_visible() is False, "弓箭手无第二技能，技能2 隐藏")
 
-    # 2. 对话框指令
+    print("== 对话框指令 ==")
     def cmd(s):
-        page.fill("#consoleInput", s); page.click("#consoleForm button[type=submit]"); page.wait_for_timeout(120)
-    cmd("\\2 金币100")
-    check(page.locator("#chipGold").inner_text() == "100", "\\2 金币100 → 金币 100")
+        page.fill("#consoleInput", s); page.click("#consoleForm button[type=submit]"); page.wait_for_timeout(140)
     cmd("\\3 2")
     check(page.locator("#chipSlash").inner_text() == "2", "\\3 2 → \\数 2")
     cmd("\\2 任意材料10")
@@ -40,139 +61,184 @@ with sync_playwright() as p:
     cmd("\\1 金币100 任意材料10")
     check(page.locator("#roster .char-card").count() == 5, "\\1 金币100 任意材料10 → 新增自定义角色卡")
     cmd("\\")
-    log_text = page.locator("#consoleLog").inner_text()
-    check("可用指令" in log_text, "\\ 输出帮助（有什么）")
+    check("可用指令" in page.locator("#consoleLog").inner_text(), "\\ 输出帮助（有什么）")
+    cmd("\\2 金币100")
+    check(page.locator("#chipGold").inner_text() == "100", "\\2 金币100 → 金币 100")
 
-    # 3. 解锁雪人（金币 100）
+    print("== 解锁雪人 / 雪人双技能 ==")
     page.click('#roster .char-card[data-id="snowman"] .char-unlock-btn')
-    page.wait_for_timeout(250)
-    check(page.locator("#heroName").inner_text() == "雪人", "100 金币解锁雪人并选中")
+    page.wait_for_timeout(300)
+    check(page.locator("#heroName").inner_text() == "雪人", "100 金币解锁雪人并设为主战")
     check(page.locator("#chipGold").inner_text() == "0", "解锁雪人扣除 100 金币")
-    check(page.locator("#roster .char-card.locked").count() == 1, "解锁雪人后仅剩未满足条件的自定义角色锁定")
+    check(page.locator("#heroSkill2Box").is_visible(), "雪人英雄卡显示第二技能")
+    check(page.locator("#heroSkillName").inner_text() == "雪球狂砸", "雪人技能1 = 雪球狂砸")
+    check(page.locator("#heroSkill2Name").inner_text() == "极寒暴雪", "雪人技能2 = 极寒暴雪（原技能）")
+    check(page.locator("#lineupCount").inner_text() == "2/2", "解锁后自动上阵：阵容 2/2")
 
-    # 4. 单机 PVE（选小局，等击杀，再主动退出结算）
-    page.click('.mode-card[data-mode="small"]')
-    check("小局" in page.locator("#startModeLabel").inner_text(), "切换小局模式")
-    page.click("#btnStartPve")
-    page.wait_for_timeout(400)
-    check(page.locator("#battleScreen").is_visible() and not page.locator("#app").is_visible(), "进入单机 PVE 战斗界面")
-    check("小局" in page.locator("#battleTitle").inner_text(), "战斗标题显示单机 PVE · 小局")
-    # 等待拿到 1 杀
-    got_kill = False
-    for _ in range(40):
-        page.wait_for_timeout(250)
-        txt = page.locator("#battleScore").inner_text()
-        if "金币 +0" not in txt and "金币 +" in txt:
-            got_kill = True; break
-    check(got_kill, "单机 PVE 自动战斗拿到击杀（金币计数增加）：" + page.locator("#battleScore").inner_text())
+    print("== 阵容上阵 / 扩容指数价格 100^n / 上限 5 ==")
+    page.click('[data-lineup="swordsman"]'); page.wait_for_timeout(200)
+    check("阵容已满" in page.locator("#toastRoot").inner_text(), "容量满 2/2 时上阵第 3 人被拦截")
+    page.click("#btnExpandLineup"); page.wait_for_timeout(200)
+    check("金币不足" in page.locator("#toastRoot").inner_text(), "金币不足时扩容被拦截（需 100 金币）")
+    cmd("\\2 金币100")
+    check("需 100 金币" in page.locator("#btnExpandLineup").inner_text(), "首次扩容报价 100 金币")
+    page.click("#btnExpandLineup"); page.wait_for_timeout(250)
+    check(page.locator("#lineupCount").inner_text() == "2/3", "第 1 次扩容：容量 2 → 3")
+    check(page.locator("#chipGold").inner_text() == "0", "第 1 次扩容扣 100 金币")
+    check("需 10000 金币" in page.locator("#btnExpandLineup").inner_text(), "第 2 次扩容报价 100^2 = 10000 金币")
+    cmd("\\2 金币10000")
+    page.click("#btnExpandLineup"); page.wait_for_timeout(250)
+    check(page.locator("#lineupCount").inner_text() == "2/4", "第 2 次扩容：容量 3 → 4")
+    check(page.locator("#chipGold").inner_text() == "0", "第 2 次扩容扣 10000 金币")
+    check("需 1000000 金币" in page.locator("#btnExpandLineup").inner_text(), "第 3 次扩容报价 100^3 = 1000000 金币")
+    cmd("\\2 金币1000000")
+    page.click("#btnExpandLineup"); page.wait_for_timeout(250)
+    check(page.locator("#lineupCount").inner_text() == "2/5", "第 3 次扩容：容量 4 → 5")
+    check(page.locator("#chipGold").inner_text() == "0", "第 3 次扩容扣 1000000 金币")
+    check(page.locator("#btnExpandLineup").is_disabled(), "达到人数上限 5 后扩容按钮禁用")
+    page.click('[data-lineup="swordsman"]'); page.wait_for_timeout(200)
+    page.click('[data-lineup="vanguard"]'); page.wait_for_timeout(200)
+    check(page.locator("#lineupCount").inner_text() == "4/5", "扩容后可继续上阵：阵容 4/5")
+    page.click('[data-lineup-remove="vanguard"]'); page.wait_for_timeout(180)
+    check(page.locator("#lineupCount").inner_text() == "3/5", "点 ✕ 可下阵队友：3/5")
+    page.click('[data-lineup="vanguard"]'); page.wait_for_timeout(180)
+    check(page.locator("#lineupCount").inner_text() == "4/5", "重新上阵前锋：4/5")
+    page.click('#roster .char-card[data-id="archer"]'); page.wait_for_timeout(200)
+    check(page.locator("#heroName").inner_text() == "弓箭手" and "弓箭手" in page.locator("#lineupChips .lineup-chip.main").inner_text(), "点击卡片切换主战为弓箭手")
+    check(page.locator("#lineupCount").inner_text() == "4/5", "切换主战不丢失队友（仍 4/5）")
+    check(page.locator("#heroSkill2Box").is_visible() is False, "切回弓箭手后技能2 隐藏")
+    page.click('#roster .char-card[data-id="snowman"]'); page.wait_for_timeout(200)
+    check(page.locator("#heroName").inner_text() == "雪人", "切回雪人主战")
+
+    print("== 单机无尽 PVE：阵容 4 人 / 双技能 / 退出结算 ==")
+    page.click("#btnStartPve"); page.wait_for_timeout(500)
+    check(in_battle(page), "进入单机无尽 PVE 战斗界面")
+    check("单机 PVE" in page.locator("#battleTitle").inner_text() and "无尽" in page.locator("#battleTitle").inner_text(), "战斗标题：单机 PVE · 无尽·高局")
+    check("无尽" in page.locator("#battleSub").inner_text(), "HUD 副标题标注无尽模式：" + page.locator("#battleSub").inner_text())
+    check(page.locator("#teamStrip .team-pill").count() == 4, "战场队伍条显示 4 名阵容角色")
+    check(page.locator("#btnSkill2").is_visible(), "雪人战斗界面显示第二技能按钮")
+    check(page.locator("#skillBtnName").inner_text() == "雪球狂砸" and page.locator("#skillBtnName2").inner_text() == "极寒暴雪", "双技能按钮名称正确")
+    page.dispatch_event("#btnSkill", "pointerdown"); page.wait_for_timeout(350)
+    check("就绪" not in page.locator("#skillCdText").inner_text(), "技能1 雪球狂砸进入冷却：" + page.locator("#skillCdText").inner_text())
+    page.keyboard.press("q"); page.wait_for_timeout(350)
+    check("就绪" not in page.locator("#skillCdText2").inner_text(), "Q 键释放技能2 极寒暴雪进入冷却：" + page.locator("#skillCdText2").inner_text())
+    check(page.locator("#battleScore").inner_text().startswith("金币 +"), "单机 HUD 金币计数（×1 全额）：" + page.locator("#battleScore").inner_text())
+    got_kill = wait_for(page, lambda pg: pg.locator("#battleScore").inner_text().replace("金币 +", "").strip().isdigit()
+                        and int(pg.locator("#battleScore").inner_text().replace("金币 +", "").strip()) >= 1, timeout=15000)
+    check(got_kill, "阵容队友 AI 协同自动击杀小兵：" + page.locator("#battleScore").inner_text())
     kills = int(page.locator("#battleScore").inner_text().replace("金币 +", "").strip())
-    page.click("#btnExitBattle")
-    page.wait_for_timeout(250)
+    page.click("#btnExitBattle"); page.wait_for_timeout(280)
     check("退出并结算" in page.locator("#modalCard").inner_text(), "退出弹出确认结算弹窗")
-    page.click("#confirmOkBtn")
-    page.wait_for_timeout(350)
+    page.click("#confirmOkBtn"); page.wait_for_timeout(380)
     card_text = page.locator("#modalCard").inner_text()
-    check("已退出并结算" in card_text and "金币" in card_text, "主动退出出现结算弹窗")
+    check("已退出并结算" in card_text and "无尽模式" in card_text, "主动退出出现结算弹窗并标注无尽模式")
     check(f"+{kills} 金币" in card_text, f"结算金币与击杀一致：+{kills}")
-    page.click("#settleOkBtn")
-    page.wait_for_timeout(500)
+    page.click("#settleOkBtn"); page.wait_for_timeout(500)
     check(page.locator("#app").is_visible() and not page.locator("#battleScreen").is_visible(), "结算后返回主页")
     check(page.locator("#chipGold").inner_text() == str(kills), f"结算金币入账：{kills}")
     check(page.locator("#equipLine").inner_text() != "", "装备栏已渲染")
 
-    # 5. 背包弹窗
-    page.click("#btnOpenBag"); page.wait_for_timeout(250)
+    print("== 小局 / 大局模式卡仍可用 ==")
+    page.click('.mode-card[data-mode="big"]'); page.wait_for_timeout(150)
+    check(page.locator(".mode-card.active").get_attribute("data-mode") == "big" and "大局" in page.locator("#startModeLabel").inner_text(), "切回大局模式卡")
+    page.click('.mode-card[data-mode="small"]'); page.wait_for_timeout(150)
+    check("小局" in page.locator("#startModeLabel").inner_text(), "切换小局模式卡")
+    page.click('.mode-card[data-mode="endless"]'); page.wait_for_timeout(150)
+
+    print("== 背包弹窗 ==")
+    page.click("#btnOpenBag"); page.wait_for_timeout(280)
     check("背包与装备" in page.locator("#modalCard").inner_text(), "背包弹窗可打开")
-    page.keyboard.press("Escape"); page.wait_for_timeout(150)
+    page.keyboard.press("Escape"); page.wait_for_timeout(180)
     check(not page.locator("#modalRoot").is_visible(), "Escape 关闭背包弹窗")
 
-    # 6. 联机 PVP：两个页面匹配
-    page2 = ctx.new_page(); hook(page2, "B")
-    page2.goto(BASE, wait_until="load"); page2.wait_for_timeout(700)
-    check("联机节点在线" in page.locator("#serverStatus").inner_text() or True, "联机状态：" + page.locator("#serverStatus").inner_text())
-    # 检查健康检查状态真的在线
-    page.wait_for_timeout(300)
-    check("在线" in page.locator("#serverStatus").inner_text(), "页脚显示联机节点在线：" + page.locator("#serverStatus").inner_text())
+    print("== 公共联机中继状态 ==")
+    online = wait_for(page, lambda pg: "公共联机中继在线" in pg.locator("#serverStatus").inner_text(), timeout=12000)
+    check(online, "页脚显示公共联机中继在线：" + page.locator("#serverStatus").inner_text())
 
-    page.click("#btnPvpMatch"); page.wait_for_timeout(300)
+    print("== 联机 PVP 1v1（公共免费中继随机匹配） ==")
+    ctx2 = browser.new_context(viewport={"width": 420, "height": 900})
+    page2 = ctx2.new_page(); hook(page2, "B")
+    page2.goto(BASE, wait_until="load"); page2.wait_for_timeout(800)
+
+    page.click("#btnPvpMatch"); page.wait_for_timeout(280)
     check("匹配 PVP" in page.locator("#modalCard").inner_text(), "PVP 匹配弹窗")
     page.click("#modalStartMatch"); page.wait_for_timeout(300)
-    check("正在寻找对手" in page.locator("#modalCard").inner_text() or "正在连接" in page.locator("#modalCard").inner_text(), "A 进入排队")
-    page2.click("#btnPvpMatch"); page2.wait_for_timeout(300)
+    check("寻找对手" in page.locator("#modalCard").inner_text() or "正在连接" in page.locator("#modalCard").inner_text(), "A 进入队列")
+    page2.click("#btnPvpMatch"); page2.wait_for_timeout(280)
     page2.click("#modalStartMatch")
-    page.wait_for_timeout(1100)
-    check("匹配成功" in page2.locator("#modalCard").inner_text(), "B 收到匹配成功界面")
-    page.wait_for_timeout(3600)
-    check(page.locator("#battleScreen").is_visible() and page2.locator("#battleScreen").is_visible(), "双方进入 PVP 战斗")
-    check("PVP" in page.locator("#battleTitle").inner_text(), "PVP 战斗标题正确")
-    page.wait_for_timeout(1500)
-    score_a = page.locator("#battleScore").inner_text()
-    check(":" in score_a, "PVP 比分 HUD 显示：" + score_a)
-    # 认输退出：A 认输 → B 应获胜结算
-    page.click("#btnExitBattle"); page.wait_for_timeout(250)
-    page.click("#confirmOkBtn")
-    page.wait_for_timeout(1000)
-    t = page.locator("#modalCard").inner_text()
-    t2 = page2.locator("#modalCard").inner_text()
-    check("认输" in t or "惜败" in t or "失败" in t or "退出" in t, "A 认输后看到结果：" + t.replace("\n", " / ")[:80])
-    check("获胜" in t2 or "胜利" in t2, "B 对方认输后判胜：" + t2.replace("\n", " / ")[:80])
-    page.click("#pvpOkBtn"); page.wait_for_timeout(350)
-    page2.click("#pvpOkBtn"); page2.wait_for_timeout(350)
-    check(page.locator("#app").is_visible() and page2.locator("#app").is_visible(), "双方返回主页")
+    matched = wait_for(page2, lambda pg: "匹配成功" in pg.locator("#modalCard").inner_text(), timeout=10000)
+    check(matched, "B 收到匹配成功界面（公共中继握手）")
+    both = wait_for(page, lambda pg: in_battle(pg), timeout=12000) and wait_for(page2, lambda pg: in_battle(pg), timeout=12000)
+    check(both, "双方进入 PVP 战斗")
+    check("公共中继 PVP" in page.locator("#battleTitle").inner_text(), "PVP 战斗标题标注公共中继")
+    page.wait_for_timeout(1300)
+    check(":" in page.locator("#battleScore").inner_text(), "PVP 比分 HUD 显示：" + page.locator("#battleScore").inner_text())
+    page2.click("#btnExitBattle"); page.wait_for_timeout(250)
+    page2.click("#confirmOkBtn")
+    got_host = wait_for(page, lambda pg: pg.locator("#pvpOkBtn").count() > 0, timeout=6000)
+    got_guest = wait_for(page2, lambda pg: pg.locator("#pvpOkBtn").count() > 0, timeout=6000)
+    t_host = page.locator("#modalCard").inner_text() if got_host else ""
+    t_guest = page2.locator("#modalCard").inner_text() if got_guest else ""
+    check(got_host and ("获胜" in t_host or "胜利" in t_host), "房主看到对方认输判胜：" + t_host.replace("\n", " / ")[:80])
+    check(got_guest and ("认输" in t_guest or "惜败" in t_guest), "认输方看到失败结果：" + t_guest.replace("\n", " / ")[:80])
+    if got_host:
+        page.click("#pvpOkBtn"); page.wait_for_timeout(350)
+    if got_guest:
+        page2.click("#pvpOkBtn"); page2.wait_for_timeout(350)
+    check(page.locator("#app").is_visible() and page2.locator("#app").is_visible(), "PVP 双方返回主页")
 
-    # 7. 联机 PVE 自定义
-    page.click("#btnPveMatch"); page.wait_for_timeout(300)
+    print("== 联机 PVE（公共免费中继 / 阵容出战 / ×0.2 结算） ==")
+    page.click("#btnPveMatch"); page.wait_for_timeout(280)
     check("联机 PVE" in page.locator("#modalCard").inner_text(), "PVE 匹配弹窗")
-    # 改波数为 1 波，方便快速
-    page.locator("#cfgWaves").evaluate("el => { el.value = 1; el.dispatchEvent(new Event('input', {bubbles:true})); }")
-    check("1 波" in page.locator("#cfgSummary").inner_text(), "PVE 自定义摘要实时更新：" + page.locator("#cfgSummary").inner_text())
-    page.click("#modalStartMatch"); page.wait_for_timeout(300)
-    page2.click("#btnPveMatch"); page2.wait_for_timeout(300)
-    page2.click("#modalStartMatch")
-    page.wait_for_timeout(1200)
-    check("匹配成功" in page2.locator("#modalCard").inner_text(), "PVE 双人匹配成功")
-    page.wait_for_timeout(3600)
-    check(page.locator("#battleScreen").is_visible() and page2.locator("#battleScreen").is_visible(), "双方进入联机 PVE 战斗")
-    check("联机 PVE" in page.locator("#battleTitle").inner_text(), "联机 PVE 标题正确")
-    page2.wait_for_timeout(1200)
-    # B 退出并结算：B 收到 ×0.2 结算，A 收到队友离开提示
-    page2.click("#btnExitBattle"); page2.wait_for_timeout(200)
-    if page2.locator("#confirmOkBtn").count():
-        try:
-            page2.click("#confirmOkBtn", timeout=1500)
-        except Exception:
-            pass  # 队友刚好清完小兵，房间已通关结算
-    page2.wait_for_timeout(900)
-    tt = page2.locator("#modalCard").inner_text()
-    check(("结算" in tt or "通关" in tt) and "×0.2" in tt, "联机 PVE 退出/通关结算并标注 ×0.2：" + tt.replace("\n", " / ")[:120])
-    page2.click("#settleOkBtn"); page2.wait_for_timeout(350)
-    check(page2.locator("#app").is_visible(), "B 结算返回主页")
-    # A 可能已在 B 离开后击杀完剩余小兵并自动结算；否则手动退出结算
-    page.wait_for_timeout(600)
-    if page.locator("#settleOkBtn").count() == 0:
-        page.click("#btnExitBattle"); page.wait_for_timeout(200)
-        if page.locator("#confirmOkBtn").count():
-            try:
-                page.click("#confirmOkBtn", timeout=1500)
-            except Exception:
-                pass
-        page.wait_for_timeout(900)
-    ta = page.locator("#modalCard").inner_text()
-    check("结算" in ta or "对局已结算" in ta or "通关" in ta, "A 联机 PVE 收到结算：" + ta.replace("\n", " / ")[:80])
-    page.click("#settleOkBtn"); page.wait_for_timeout(350)
-
-    # 8. 单人排队与取消匹配（1 波 × 1 小兵，无 BOSS）
-    page2.close()
-    page.click("#btnPveMatch"); page.wait_for_timeout(250)
-    page.locator("#cfgWaves").evaluate("el => { el.value = 1; el.dispatchEvent(new Event('input', {bubbles:true})); }")
-    page.locator("#cfgPerWave").evaluate("el => { el.value = 1; el.dispatchEvent(new Event('input', {bubbles:true})); }")
+    check("阵容 4 人" in page.locator("#modalCard").inner_text(), "匹配弹窗显示出战阵容 4 人")
+    page.locator("#cfgWaves").evaluate("el => { el.value = 2; el.dispatchEvent(new Event('input', {bubbles:true})); }")
+    page.locator("#cfgPerWave").evaluate("el => { el.value = 2; el.dispatchEvent(new Event('input', {bubbles:true})); }")
     page.locator("#cfgBoss").evaluate("el => { el.checked = false; el.dispatchEvent(new Event('change', {bubbles:true})); }")
-    page.click("#modalStartMatch"); page.wait_for_timeout(900)
-    check("寻找对手" in page.locator("#modalCard").inner_text(), "单人排队等待中：" + page.locator("#modalCard").inner_text().replace("\n", " / ")[:70])
-    page.click("#mwCancelBtn"); page.wait_for_timeout(300)
+    check("2 波 × 2 小兵 = 4 小兵" in page.locator("#cfgSummary").inner_text(), "PVE 自定义摘要实时更新：" + page.locator("#cfgSummary").inner_text())
+    page.click("#modalStartMatch"); page.wait_for_timeout(300)
+    wait_for(page2, lambda pg: pg.locator("#btnPveMatch").is_visible(), timeout=4000)
+    page2.click("#btnPveMatch"); page2.wait_for_timeout(280)
+    page2.click("#modalStartMatch")
+    matched = wait_for(page2, lambda pg: "匹配成功" in pg.locator("#modalCard").inner_text(), timeout=10000)
+    check(matched, "PVE 双人匹配成功")
+    check("阵容" in page2.locator("#modalCard").inner_text(), "匹配成功界面显示双方阵容")
+    both = wait_for(page, lambda pg: in_battle(pg), timeout=12000) and wait_for(page2, lambda pg: in_battle(pg), timeout=12000)
+    check(both, "双方进入联机 PVE 战斗")
+    check("公共中继 PVE" in page.locator("#battleTitle").inner_text(), "联机 PVE 标题标注公共中继")
+    page2.wait_for_timeout(1300)
+    pills = page.locator("#teamStrip .team-pill").count()
+    check(pills == 5, f"房主端同步双方阵容（4+1=5 人），实际 {pills}")
+    check("金币 +" in page.locator("#battleScore").inner_text() and "×0.2" in page.locator("#battleScore").inner_text(), "联机 PVE HUD 标注 ×0.2：" + page.locator("#battleScore").inner_text())
+    page2.click("#btnExitBattle"); page2.wait_for_timeout(220)
+    if page2.locator("#confirmOkBtn").count():
+        page2.click("#confirmOkBtn")
+    settled_g = wait_for(page2, lambda pg: pg.locator("#settleOkBtn").count() > 0, timeout=8000)
+    tt = page2.locator("#modalCard").inner_text() if settled_g else ""
+    check(settled_g and "×0.2" in tt, "访客退出收到 ×0.2 结算并标注：" + tt.replace("\n", " / ")[:100])
+    if settled_g:
+        page2.click("#settleOkBtn"); page2.wait_for_timeout(320)
+        check(page2.locator("#app").is_visible(), "访客结算返回主页")
+    page.wait_for_timeout(500)
+    if page.locator("#settleOkBtn").count() == 0:
+        page.click("#btnExitBattle"); page.wait_for_timeout(220)
+        if page.locator("#confirmOkBtn").count():
+            page.click("#confirmOkBtn")
+        wait_for(page, lambda pg: pg.locator("#settleOkBtn").count() > 0, timeout=6000)
+    ta = page.locator("#modalCard").inner_text()
+    check(("×0.2" in ta) and ("结算" in ta or "通关" in ta), "房主端联机 PVE 结算并标注 ×0.2：" + ta.replace("\n", " / ")[:100])
+    if page.locator("#settleOkBtn").count():
+        page.click("#settleOkBtn"); page.wait_for_timeout(350)
+
+    print("== 单人排队与取消匹配 ==")
+    page2.close(); ctx2.close()
+    page.click("#btnPveMatch"); page.wait_for_timeout(280)
+    page.click("#modalStartMatch")
+    queued = wait_for(page, lambda pg: "寻找对手" in pg.locator("#modalCard").inner_text(), timeout=8000)
+    check(queued, "单人排队等待中：" + page.locator("#modalCard").inner_text().replace("\n", " / ")[:60])
+    page.click("#mwCancelBtn"); page.wait_for_timeout(350)
     check(not page.locator("#modalRoot").is_visible(), "取消匹配关闭弹窗")
 
-    page.screenshot(path="/tmp/frost_home.png", full_page=False)
+    page.screenshot(path="/tmp/frost_home_v2.png", full_page=False)
     browser.close()
 
 print("=" * 40)
@@ -180,4 +246,4 @@ if errors:
     print("发现 %d 个问题：" % len(errors))
     for e in errors: print("  -", e)
     sys.exit(1)
-print("UI 冒烟测试全部通过")
+print("ALL UI SMOKE CHECKS PASSED")

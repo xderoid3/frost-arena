@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#081524">
-<meta name="description" content="雪境乱斗 Frost Arena — 单机肉鸽 PVE、1v1 随机匹配 PVP、自定义联机 PVE。">
+<meta name="description" content="雪境乱斗 Frost Arena — 单机肉鸽 PVE（含无限波次）、阵容养成、1v1 随机匹配 PVP、公共中继联机 PVE。">
 <title>雪境乱斗 · Frost Arena</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="css/style.css">
@@ -53,20 +53,33 @@
           <div class="stat"><span>攻速</span><b id="statAs">2.17/s</b></div>
         </div>
         <div class="skill-box">
-          <div class="skill-box-head"><span class="skill-tag">主动技能</span><span class="skill-cd" id="heroSkillCd">CD 7s</span></div>
+          <div class="skill-box-head"><span class="skill-tag" id="heroSkillTag">主动技能 1</span><span class="skill-cd" id="heroSkillCd">CD 7s</span></div>
           <b id="heroSkillName">三连箭</b>
           <p id="heroSkillDesc"></p>
+          <div class="skill-box-sub hidden" id="heroSkill2Box">
+            <div class="skill-box-head"><span class="skill-tag skill-tag-2">主动技能 2</span><span class="skill-cd" id="heroSkill2Cd"></span></div>
+            <b id="heroSkill2Name"></b>
+            <p id="heroSkill2Desc"></p>
+          </div>
         </div>
       </div>
     </section>
 
     <section class="card roster-card">
       <div class="section-head">
-        <h3>选择角色</h3>
+        <h3>出战阵容与角色</h3>
         <span class="hint">免费：弓箭手 / 剑士 / 前锋 · 雪人 100 金币解锁</span>
       </div>
+      <div class="lineup-panel">
+        <div class="lineup-head">
+          <div class="lineup-title">出战阵容 <span class="lineup-count" id="lineupCount">1/2</span></div>
+          <button id="btnExpandLineup" class="btn btn-small btn-gold" type="button">扩容 +1 · 需 100 金币</button>
+        </div>
+        <div id="lineupChips" class="lineup-chips"></div>
+        <p class="lineup-note">主战由你操控，其余队友自动作战（AI）。默认容量 2 人，上限 5 人；第 n 次扩容需 100ⁿ 金币（100 → 10000 → 1000000）。</p>
+      </div>
       <div id="roster" class="roster-grid"></div>
-      <p class="roster-foot">💡 在下方对话框输入 <code>\1 金币100 任意材料10</code> 可增加自定义角色；输入 <code>\</code> 查看全部指令。</p>
+      <p class="roster-foot">💡 点击角色卡切换主战；点「上阵 / 下阵」调整阵容。在下方对话框输入 <code>\1 金币100 任意材料10</code> 可增加自定义角色；输入 <code>\</code> 查看全部指令。</p>
     </section>
 
     <section class="card start-card">
@@ -87,10 +100,16 @@
           <p>5 波 × 4 小兵 · 5 波一 BOSS</p>
           <span class="mode-reward">满通 20 金币 + 1 装备</span>
         </button>
+        <button class="mode-card" data-mode="endless" type="button">
+          <div class="mode-top"><span class="mode-ico">♾️</span><span class="mode-tag">无限波次</span></div>
+          <b class="mode-name">无尽·高局</b>
+          <p>无限波次 · 每 5 波 1 BOSS · 越打越强</p>
+          <span class="mode-reward">不联机专属 · 击杀即金币</span>
+        </button>
       </div>
       <div class="rules-grid">
         <div class="rule"><i>🪙</i><span><b>1 小兵 = 1 金币</b>击杀即计数</span></div>
-        <div class="rule"><i>👹</i><span><b>5 波一 BOSS</b>大局第 5 波后登场</span></div>
+        <div class="rule"><i>👹</i><span><b>5 波一 BOSS</b>大局 / 无尽每 5 波登场</span></div>
         <div class="rule"><i>⚔️</i><span><b>BOSS 掉装备</b>随机品质，自动入包</span></div>
         <div class="rule"><i>🧊</i><span><b>材料未开放</b>BOSS 材料掉落池为空</span></div>
       </div>
@@ -128,8 +147,8 @@
   </main>
 
   <footer class="footer">
-    <span id="serverStatus" class="server-status"><i class="dot dot-wait"></i>正在检测联机节点…</span>
-    <span class="footer-right">v1.0.0 · 单机可离线游玩 · 联机随机匹配</span>
+    <span id="serverStatus" class="server-status"><i class="dot dot-wait"></i>正在检测公共联机中继…</span>
+    <span class="footer-right">v2.0.0 · 单机可离线游玩 · 公共免费中继随机匹配</span>
     <button id="btnMute" class="btn btn-mini btn-ghost" type="button" title="音效开关">🔊 音效</button>
   </footer>
 </div>
@@ -163,6 +182,11 @@
         <span class="joy-label">移动</span>
       </div>
       <div class="battle-buttons">
+        <button id="btnSkill2" class="skill-btn skill-btn2 hidden" type="button">
+          <span class="skill-key">Q</span>
+          <b id="skillBtnName2">技能 2</b>
+          <span id="skillCdText2" class="skill-cd-text"></span>
+        </button>
         <button id="btnSkill" class="skill-btn" type="button">
           <span class="skill-key">空格</span>
           <b id="skillBtnName">技能</b>
@@ -170,7 +194,7 @@
         </button>
       </div>
     </div>
-    <div id="battleHint" class="battle-hint">拖动左侧摇杆移动 · 自动攻击 · 右下释放技能（PC：WASD + 空格）</div>
+    <div id="battleHint" class="battle-hint">拖动左侧摇杆移动 · 自动攻击 · 右下释放技能（PC：WASD + 空格技能1 / Q 技能2）</div>
   </div>
 </div>
 

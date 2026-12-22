@@ -1,15 +1,13 @@
-# 雪境乱斗 · Frost Arena ❄
+# 雪境乱斗 · Frost Arena ❄ v2.0.0
 
-一款以冰雪竞技场为舞台的轻量动作肉鸽游戏：**单机 PVE、联机自定义 PVE（奖励 ×0.2）、1v1 随机匹配 PVP**，网页与安卓 APK 共用同一套前端。
+一款以冰雪竞技场为舞台的轻量动作肉鸽游戏：**单机 PVE（小局 / 大局 / 无尽·高局）、联机自定义 PVE（奖励 ×0.2）、1v1 随机匹配 PVP、最多 5 人出战阵容**，网页与安卓 APK 共用同一套前端。
 
 | 入口 | 地址 |
 |---|---|
 | 🌐 在线游玩（GitHub Pages） | https://xderoid3.github.io/frost-arena/ |
-| 📡 免费联机服务器健康检查 | https://bab7ad3aef7c60.app.lhr.life/health |
-| 🧭 当前联机节点（自动更新） | https://xderoid3.github.io/frost-arena/tunnel.json |
-| 📦 安卓 APK | [GitHub Releases 下载](https://github.com/xderoid3/frost-arena/releases/download/v1.0.0/frost-arena-v1.0.0.apk)（`dist/雪境乱斗.apk` 同文件） |
+| 📦 安卓 APK（v2.0.0） | [GitHub Releases 下载](https://github.com/xderoid3/frost-arena/releases/download/v2.0.0/frost-arena-v2.0.0.apk)（`dist/frost-arena-v2.0.0.apk`） |
 
-> 联机服务器通过免费 `localhost.run` SSH 隧道暴露本机 Node 权威服务器（端口 8787）。免费隧道重启后域名会变化：`deploy/tunnel_watch.py` 每 25 秒巡检并自愈（发现换域名/连续 3 次健康检查失败 → 重建隧道 → 刷新 `config.js`、`tunnel.json` 并推送 Pages）；前端（含已安装的 APK）启动及每 60 秒会从 GitHub Pages 拉取 `tunnel.json` 自动跟随最新节点，**无需手动改配置**。
+> **联机不靠内网穿透，也不靠自建服务器**：GitHub Pages 只托管静态页面；联机通信用公共免费 MQTT 中继（EMQX 公共 Broker，`wss://broker.emqx.io:8084/mqtt`）的房间主题转发消息。匹配成功后由**房主浏览器**运行权威模拟（约 15Hz 广播状态），访客只上传输入并插值渲染——全程免费、无需部署任何后端。
 
 ---
 
@@ -17,8 +15,9 @@
 
 ### 主页（单机 UI）
 - 左上：资源栏（🪙 金币 / 🧊 材料总数 / `\数`）。
-- 右上：**🏹 单机 PVE**（快速定位开始面板）、**🌐 联机 PVE**（自定义双人讨伐）、**⚔ 匹配 PVP**（1v1 随机匹配）。
-- 中央：角色预览与属性、角色选择/解锁、单机模式卡、背包与装备、对话框指令。
+- 右上：**🏹 单机 PVE**（快速定位开始面板）、**🌐 联机 PVE**（自定义两人讨伐）、**⚔ 匹配 PVP**（1v1 随机匹配）。
+- 中央：出战阵容面板、角色预览与属性、角色选择/解锁、单机模式卡、背包与装备、对话框指令。
+- 页脚：公共联机中继在线状态（启动时探测，不阻塞单机玩法）。
 
 ### 角色
 | 角色 | 定位 | 生命 | 攻击 | 速度 | 技能（CD） | 解锁 |
@@ -26,38 +25,62 @@
 | 弓箭手 | 远程 | 82 | 14 | 198 | 三连箭（7s） | 免费 |
 | 剑士 | 近战 | 118 | 22 | 184 | 旋风斩（8s） | 免费 |
 | 前锋 | 坦克 | 158 | 27 | 170 | 野蛮冲撞（9s） | 免费 |
-| 雪人 | 控场 | 178 | 18 | 146 | 极寒暴雪（10s） | **100 金币** |
+| 雪人 | 控场 | 178 | 18 | 146 | **技能1 雪球狂砸（9s）** + **技能2 极寒暴雪（10s）** | **100 金币** |
 
-所有角色均自动瞄准、自动普攻；玩家控制移动与主动技能（移动端左摇杆，PC `WASD` / 方向键 + `空格`，`Esc` 退出）。
+- **雪人双技能**：
+  - **技能1 · 雪球狂砸**：持续 **5 秒**在周围凝聚雪球，**每秒 2 发，共 10 发**，自动砸向最近敌人（每发 10 点伤害并减速）。
+  - **技能2 · 极寒暴雪**：原技能，在目标处引发半径 130 的暴雪，造成 26 点伤害并冻结 1.1 秒、减速 2.4 秒。
+  - 双技能冷却互相独立；PC 键位：技能1 `空格 / J`，技能2 `Q / E`。
+- 所有角色均自动瞄准、自动普攻；玩家控制当前操作角色的移动与主动技能（移动端左摇杆 + 右下技能按钮，PC `WASD` / 方向键，`Esc` 退出）。
 
-### 单机 PVE
+### 出战阵容与扩容
+- 新存档默认**容量 2**（初始仅弓箭手上阵），**上限 5 人**。
+- 在阵容面板点击角色卡「上阵 / 下阵」，点角色卡本身可切换主战；主战阵亡后单机 PVE 会自动接管下一名存活队友。
+- 扩容最多购买 3 次，价格按 **100 的次方**递增（`100^(已购买次数+1)`）：
+
+| 次数 | 价格 | 容量变化 |
+|---|---|---|
+| 第 1 次 | 100 金币 | 2 → 3 |
+| 第 2 次 | 10,000 金币 | 3 → 4 |
+| 第 3 次 | 1,000,000 金币 | 4 → 5（封顶，按钮禁用） |
+
+- **单机 PVE / 联机 PVE**：整队出战——主战由你手动操作，其余队友由 AI 自动跟随、作战、放技能；主战阵亡自动切到下一名存活队友。
+- **联机 PVP 1v1**：仅主战出战。
+- 队伍中每名角色独立结算小兵击杀归属与 BOSS 装备归属（装备优先归存活真人主战）。
+
+### 单机 PVE（三种模式）
 - **小局**：5 波 × 2 小兵 = 固定 **10 小兵**，无 BOSS（满通 10 金币）。
 - **大局**：5 波 × 4 小兵 = **20 小兵 + 1 BOSS**（第 5 波后登场，满通 20 金币 + 1 装备）。
-- **5 波一 BOSS**：自定义模式下每满 5 波（`wave % 5 === 0`）刷 1 个 BOSS。
+- **无尽·高局（新存档默认模式）**：
+  - **无限波次**，不自动通关，打到倒下或主动退出为止；
+  - 每波小兵数 `min(8, 4 + floor((波数-1)/5))`（每 5 波 +1，上限 8），**每 5 波 1 个 BOSS**，小兵 / BOSS 强度随进度递增（初始小兵强度 ×1.1、伤害 ×1.05）；
+  - 全队阵亡、主动退出都会按当前进度结算。
 - **1 小兵 = 1 金币**；BOSS 必掉 1 件随机品质装备；材料掉落池为空（材料系统未开放，BOSS 不掉材料）。
 - **死亡或主动退出都会结算**已获得的奖励（倍率 ×1）；通关同样结算。
+- 结算按整队汇总：主战 + 队友击杀的小兵金币与掉落的装备一起入账。
 
-### 联机 PVE（随机匹配，自定义）
-- 两名玩家随机匹配，先排队者为房主，其自定义配置生效：波数 1–10、每波小兵 1–8、每 5 波 BOSS 开关、难度（轻松 ×0.8 / 标准 ×1.0 / 困难 ×1.3），并提供小局 / 大局预设。
-- 联机 PVE 奖励 **×0.2**：金币 `floor(小兵击杀 × 0.2)`（向下取整）；BOSS 装备每件按 20% 概率保留，未保留的计入 `dropsLost`；材料恒为 0。
-- 任意一方阵亡、主动退出或全队团灭时立即按当前进度结算；队友离开后另一方可继续战斗。
+### 联机 PVE（公共免费中继，随机匹配，自定义）
+- 两名玩家经公共 MQTT 中继随机匹配，id 较小的一方为房主，其自定义配置生效：波数 1–10、每波小兵 1–8、每 5 波 BOSS 开关、难度（轻松 ×0.8 / 标准 ×1.0 / 困难 ×1.3），并提供小局 / 大局预设。
+- 双方各自整队出战（主战手动 + 队友 AI），房主浏览器权威计算并广播。
+- 联机 PVE 奖励 **×0.2**：金币 `floor(击杀小兵 × 0.2)`（向下取整）；BOSS 装备每件按 20% 概率保留，未保留的计入 `dropsLost`；材料恒为 0。
+- 任意一方阵亡、主动退出或全队团灭时按当前进度结算；访客退出/阵亡后房主可继续战斗，房主退出则双方按当前进度结算。
 
 ### 联机 PVP（1v1 随机匹配）
 - 先拿 **3 杀**获胜，限时 110 秒（时间到按击杀 / 血量判定）；阵亡 1.6 秒后在出生点复活。
-- 血量 ×1.3；自动攻击最近对手，手动放技能；对手退出 / 掉线判己方获胜。
+- 血量 ×1.3；自动攻击最近对手，手动放技能；对手认输 / 退出 / 掉线判己方获胜。
 - PVP 不结算金币与装备，仅累计 `PVP 胜场`。
 
 ### 装备
 - 4 种品质：普通 / 稀有 / 史诗 / 传说；部位：武器 / 护甲 / 靴子 / 饰品；属性为 `攻击% / 生命 / 移速% / 冷却缩减%`。
 - 掉落装备自动放入背包，评分更高者自动装备，可在「背包与装备」中手动切换。
-- 联机时服务器只接受 `tplId`，按装备模板在服务端重算加成，防止客户端伪造。
+- 联机时访客只上报装备模板 `tplId`，由房主浏览器按模板重算加成，防止客户端伪造。
 
 ### 对话框指令（主页底部输入框）
 | 指令 | 作用 | 示例 |
 |---|---|---|
 | `\` | 有什么：查看帮助、当前角色 / 材料 / 金币 / `\数` | `\` |
 | `\1` | 增加角色。成本支持 `金币N`、`任意材料N`、`材料名N`（连写或空格均可）；首个非成本词为角色名，不给名字自动命名；不给成本则免费并直接解锁；重名报错。名字关键词决定模板（弓/箭/射→弓箭手，剑/刀→剑士，前锋/盾/坦→前锋，雪/冰/霜/寒→雪人） | `\1 金币100 任意材料10`、`\1 雪人猎手 金币80 冰晶5` |
-| `\2` | 增加材料；`金币N` 会直接加金币（方便解锁 / 测试）；裸数字视为任意材料 | `\2 任意材料10`、`\2 冰晶 5`、`\2 金币100` |
+| `\2` | 增加材料；`金币N` 会直接加金币（方便解锁 / 扩容 / 测试）；裸数字视为任意材料 | `\2 任意材料10`、`\2 冰晶 5`、`\2 金币100` |
 | `\3 [N]` | 增加 `\数`（默认 +1，非正整数报错） | `\3 1`、`\3 5` |
 
 自定义角色会出现在角色栏中，按 `\1` 设置的解锁条件消耗金币 / 材料解锁。
@@ -70,59 +93,61 @@
 frost-arena/
 ├─ www/                  # 前端（GitHub Pages 与 APK 共用）
 │  ├─ index.html         # 主页 / 战斗 HUD / 弹窗容器
-│  ├─ css/style.css      # 深色冰雪玻璃拟态样式（响应式 + 战斗 HUD）
+│  ├─ css/style.css      # 深色冰雪玻璃拟态样式（响应式 + 战斗 HUD + 阵容面板）
 │  ├─ favicon.svg
 │  └─ js/
-│     ├─ core.js         # UMD 共享核心：角色/装备表、FrostSim 模拟、PVE/PVP 规则、结算
+│     ├─ core.js         # UMD 共享核心：角色/装备表、FrostSim 模拟、PVE/PVP 规则、无尽、阵容、结算
 │     ├─ console.js      # UMD 指令解析：\ / \1 / \2 / \3
-│     ├─ render.js       # Canvas 程序化渲染：竞技场、角色、小兵、BOSS、粒子、飘字
-│     ├─ net.js          # WebSocket 客户端封装（连接超时、心跳、自动重连状态）
-│     ├─ config.js       # 联机节点（WS_URL / HEALTH_URL）配置
-│     └─ app.js          # 应用主逻辑：存档、主页、解锁、匹配、战斗、结算、背包、输入、音效
-├─ server/
-│  ├─ server.js          # Node + ws 权威联机服务器（HTTP /health、/api/status、WebSocket）
-│  ├─ package.json       # 依赖：ws@8
-│  └─ run_forever.sh     # 守护启动脚本（崩溃 2 秒自动拉起）
+│     ├─ render.js       # Canvas 程序化渲染：竞技场、角色、小兵、BOSS、雪球、粒子、飘字
+│     ├─ net.js          # 公共 MQTT-over-WSS 最小客户端（CONNECT/SUBSCRIBE/PUBLISH QoS0+QoS1/PING）
+│     ├─ config.js       # 版本与公共中继配置（MQTT_URL / MQTT_TOPIC / PAGES_URL）
+│     └─ app.js          # 应用主逻辑：存档、阵容、解锁、匹配、战斗、结算、背包、输入、音效
 ├─ tests/
-│  ├─ core.test.js       # 共享核心规则测试（21 项）
-│  ├─ server.test.js     # 联机服务器端到端测试（7 项，随机端口）
-│  └─ ui_smoke.py        # Playwright 无头浏览器 UI 冒烟测试
+│  ├─ core.test.js       # 共享核心规则测试（29 项）
+│  ├─ server.test.js     # 旧版自建 Node 服务器兼容测试（7 项，前端已不再使用）
+│  └─ ui_smoke.py        # Playwright 无头浏览器端到端测试（单机 + 公共中继联机）
 ├─ deploy/
-│  ├─ update_tunnel.sh   # 隧道域名刷新 → 更新 config.js / tunnel.json + 同步 docs + 推送
-│  ├─ tunnel_watch.py    # 隧道自愈守护：域名变化跟随 + 公网健康检查失败自动重建
-│  └─ build_apk.sh       # APK 构建与校验脚本
+│  └─ build_apk.sh       # APK 构建与校验脚本（读取 config.js 的 VERSION）
+├─ server/               # 旧版自建 WebSocket 服务器（仅保留作兼容 / 参考）
 ├─ docs/                 # GitHub Pages 发布目录（www 的同步副本）
 └─ dist/                 # APK 产物（不入库）
 ```
 
-### 联机协议（WebSocket JSON）
-- 客户端 → 服务器：`hello {name, char, equip:{tplId}|null}`、`queue {mode, config}`、`cancel`、`leave`、`input {mx,my,skill}`、`ping`
-- 服务器 → 客户端：`hello_required`、`welcome {id,name,charId,pveMul,queues,...}`、`queued {mode,pos,queue}`、`presence`、`matched {roomId,mode,config,you,players,hostId,countdown,pveMul}`、`start`、`state {s,ev}`、`settled {you,reason,reward,summary,multiplier}`、`end {mode:'pvp',you,win,reason,winnerId,players,duration}`、`teammateLeft`、`matchCancelled`、`cancelled`、`error`、`pong`
-- 服务器 30Hz 推进模拟、15Hz 广播快照；匹配每 220ms 撮合一次，排队满 2 人后 3 秒倒计时自动开战。
+### 公共免费联机（MQTT over WSS，房主权威）
+- **中继**：EMQX 公共免费节点 `wss://broker.emqx.io:8084/mqtt`，主题前缀 `frost-arena/v2/r7k9x3`（见 `www/js/config.js`）。
+- **主题结构**：
+  - `…/lobby/<pve|pvp>`：等待大厅。排队客户端每 900ms 广播 `seek`，id 较大者向 id 较小者收件箱发 `join`（节流 750ms）。
+  - `…/in/<clientId>`：个人收件箱。房主回 `accept {config, countdown:2800ms, host, guest}`。
+  - `…/room/<roomId>`：对局房间。倒计时结束房主发 `start` 并每 66ms 广播 `state {s, ev}`；访客每 ≤45ms 发 `input {pid,mx,my,skill,skill2}`；房主每 5s 发 `ping`。
+- **结算 / 关键消息可靠投递**：`join / accept / start / leave / settled / end` 使用 MQTT QoS1（等 PUBACK，1.2s 未确认重发，最多 6 次），订阅以 QoS1 申请；访客退出/认输时在 0 / 1.7 / 3.4 / 5.1 秒重发 `leave`，房主缓存结算/胜负消息并在收到重复 `leave` 时重发，避免公共中继偶发丢包导致卡结算。
+- **超时保护**：访客 12 秒无输入房主按离开处理；访客 9 秒无状态弹断线提示；访客退出等待结算超过 7 秒提示房主无响应。
+- 不使用 `tunnel.json` 自愈、不需要 `server/server.js`、不需要任何端口映射或内网穿透。
 
 ### 本地运行
 ```bash
-# 1) 安装并启动联机服务器（默认端口 8787，可用 PORT 覆盖）
-cd server && npm install && node server.js
-# 2) 启动前端静态站（开发调试）
-cd www && python3 -m http.server 8090
-# 打开 http://localhost:8090/index.html
+# 只需要静态站（公共 MQTT 中继是公网服务）
+cd www && python3 -m http.server 8090 --bind 127.0.0.1
+# 打开 http://127.0.0.1:8090/index.html
 ```
-> 本机用 `localhost/127.0.0.1` 打开时，前端自动连接 `ws://<host>:8787/ws` 与 `http://<host>:8787/health`；其他来源（GitHub Pages / APK `file://`）使用 `www/js/config.js` 里的公网地址。
+> 单机与教程类玩法完全离线；联机只需浏览器能访问 `broker.emqx.io:8084`。APK 加载 `file:///android_asset/index.html`，同样直接连公共中继（需 INTERNET 权限）。
 
 ### 运行测试
 ```bash
-node tests/core.test.js        # 21 项 PASS
-node tests/server.test.js      # 7 项 PASS（需 server/node_modules/ws）
-python3 tests/ui_smoke.py      # 需本地 8787 服务器 + 8090 静态站 + Playwright Chromium
+node tests/core.test.js        # 29 项 PASS（v2：无尽 / 雪球狂砸 / 双技能 / 5 人阵容 / AI 接管 / 整队结算）
+node tests/server.test.js      # 7 项 PASS（旧版兼容服务器）
+python3 tests/ui_smoke.py      # 84 项检查，需 8090 静态站 + 公网（公共 MQTT 中继）+ Playwright Chromium
 ```
+`ui_smoke.py` 覆盖：首页 4 角色 / 阵容默认 2 容量、雪人解锁与双技能、扩容 100→10000→1000000 与 5 人封顶、上阵/下阵/切主战、对话框 `\` `\1` `\2` `\3`、无尽模式 4 人队伍实战 + 雪球狂砸/极寒暴雪冷却、小局/大局卡、背包、公共中继在线状态、双页面 PVP 匹配→开战→认输结算、双页面 PVE 匹配→4+1 阵容同步→访客退出 ×0.2 结算、单人排队取消。
 
 ### 部署
-- **GitHub Pages**：发布目录 `docs/`（`www` 的同步副本），地址 https://xderoid3.github.io/frost-arena/
-- **免费公网联机**：`public-network-setup` 的 `localhost.run` SSH 隧道 → `127.0.0.1:8787`；已启用实例 watchdog、`keepalive`（每 5 分钟）与 `guard-1985`（全灭重建，80 天生命周期）。
-- **APK**：`apk-builder` 的 `webview` 模式打包 `www/`，加载 `file:///android_asset/index.html`，自带 INTERNET 权限与 DOM Storage。
+- **GitHub Pages**：发布目录 `docs/`（`www` 的同步副本），地址 https://xderoid3.github.io/frost-arena/ 。
+- **APK**：`apk-builder` 的 `webview` 模式打包 `www/`，包名 `com.xderoid3.frostarena`，版本号读取 `config.js`（当前 `2.0.0`），脚本 `deploy/build_apk.sh` 并执行 `verify_apk.py --deep`。
+- **Release**：`v2.0.0` 资产 `frost-arena-v2.0.0.apk`。
 
 ### 已知限制
 - 材料系统未开放：`MATERIAL_DROP_POOL = []`，BOSS 永远不掉材料；`\2` 仅用于创建 / 查看材料与解锁自定义角色。
-- 免费隧道域名为半固定：SSH 隧道重启会更换域名；`tunnel_watch.py` 自愈后会推送新 `tunnel.json`，网页与 APK 自动跟随（Pages 发布约需 1 分钟）。APK 的单机模式完全离线，不依赖隧道或联网。
-- 联机 PVE 奖励倍率按需求实现为 ×0.2（不是“减少 0.2”）。
+- 联机依赖 EMQX 公共免费 Broker（社区服务，无 SLA）：高峰期可能延迟升高或偶发丢包；已用 QoS1 + 重发缓存兜底，但极端网络下仍可能匹配变慢或断线。自建时可改 `config.js` 的 `MQTT_URL`。
+- 联机为休闲随机匹配，无账号 / 天梯 / 反作弊：房主浏览器权威计算，只适合好友或轻度休闲对战。
+- 联机 PVE 只支持自定义模式（1–10 波），无尽·高局目前仅单机可玩。
+- 公共 Broker 的主题是公开的，请勿在昵称等输入中填写隐私信息。
+- 联机 PVE 奖励倍率按需求实现为 ×0.2（不是“减少 0.2”）；单机全额 ×1。

@@ -39,9 +39,11 @@
     snowman: {
       id: 'snowman', name: '雪人', title: '永冬守卫', role: '控场', free: false,
       color: '#e8f6ff', accent: '#5aa9de', hp: 178, speed: 146, atk: 18, atkCd: 0.80, range: 290,
-      skillName: '极寒暴雪', skillCd: 10,
-      desc: '100 金币解锁 · 投掷雪球减速敌人。',
-      skillDesc: '在目标处引发暴雪（半径 130），造成 26 点伤害并冻结 1.1 秒。'
+      skillName: '雪球狂砸', skillCd: 9,
+      skill2Name: '极寒暴雪', skill2Cd: 10,
+      desc: '100 金币解锁 · 双技能控场：雪球狂砸 + 极寒暴雪。',
+      skillDesc: '持续 5 秒在周围凝聚雪球，每秒 2 发自动砸向最近敌人（每发 10 点伤害并减速）。',
+      skill2Desc: '在目标处引发暴雪（半径 130），造成 26 点伤害并冻结 1.1 秒。'
     }
   };
   var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman'];
@@ -85,6 +87,10 @@
     big: {
       id: 'big', label: '大局', waves: 5, perWave: 4, bossEvery: 5, hpMul: 1, dmgMul: 1,
       desc: '5 波 × 4 小兵 = 20 小兵 + 1 BOSS · 5 波一 BOSS'
+    },
+    endless: {
+      id: 'endless', label: '无尽·高局', waves: 0, infinite: true, perWave: 4, bossEvery: 5, hpMul: 1.1, dmgMul: 1.05,
+      desc: '无限波次 · 每波 4 小兵起（每 5 波 +1，上限 8）· 每 5 波 1 BOSS · 不联机专属'
     }
   };
 
@@ -113,6 +119,7 @@
     cfg = cfg || {};
     if (cfg.id === 'small') return Object.assign({}, PVE_PRESETS.small);
     if (cfg.id === 'big') return Object.assign({}, PVE_PRESETS.big);
+    if (cfg.id === 'endless') return Object.assign({}, PVE_PRESETS.endless);
     var waves = clampInt(cfg.waves, 1, 10, 5);
     var perWave = clampInt(cfg.perWave, 1, 8, 4);
     var bossEvery = (cfg.bossEvery === 0 || cfg.bossEvery === false || cfg.bossEvery === '0') ? 0 : 5;
@@ -248,12 +255,16 @@
       speed: c.speed * (1 + b.spdPct),
       atk: c.atk * (1 + b.atkPct),
       atkCd: c.atkCd, atkTimer: 0, range: c.range,
-      skillCd: c.skillCd, skillTimer: 0, cdMul: 1 - Math.min(0.4, b.cdrPct),
+      skillCd: c.skillCd, skillTimer: 0, skill2Cd: c.skill2Cd || 0, skill2Timer: 0,
+      cdMul: 1 - Math.min(0.4, b.cdrPct),
       facing: 0, vx: 0, vy: 0,
       slowTimer: 0, slowMul: 0, stunTimer: 0, respawnTimer: 0,
       dashTimer: 0, dashVx: 0, dashVy: 0, dashHit: null,
       hitFlash: 0, kills: 0, deaths: 0, damageDealt: 0,
-      input: { mx: 0, my: 0 }, skillQueued: false,
+      input: { mx: 0, my: 0 }, skillQueued: false, skill2Queued: false,
+      owner: pd.owner || pd.id || ('p' + (this.players.length + 1)),
+      companion: !!pd.companion, ai: !!pd.ai || (!!pd.companion && pd.ai !== false),
+      aiInput: { mx: 0, my: 0 }, barrage: null,
       spawnX: 450, spawnY: 300, slot: slot
     };
     p.hp = p.maxHp;
@@ -264,7 +275,7 @@
       p.facing = slot === 0 ? 0 : Math.PI;
     } else {
       var count = total || 1;
-      var spread = count > 1 ? 90 : 0;
+      var spread = count > 1 ? Math.min(90, Math.floor(640 / (count - 1))) : 0;
       p.spawnX = WORLD.w / 2 + (slot - (count - 1) / 2) * spread;
       p.spawnY = WORLD.h / 2 + 30;
       p.x = p.spawnX; p.y = p.spawnY;
@@ -289,7 +300,10 @@
     var len = Math.hypot(mx, my);
     if (len > 1) { mx /= len; my /= len; }
     p.input.mx = mx; p.input.my = my;
+    // 真人接管后关闭该角色的 AI（单机队友阵亡后自动接管下一名角色）
+    if (input.manual !== false) p.ai = false;
     if (input.skill) p.skillQueued = true;
+    if (input.skill2) p.skill2Queued = true;
   };
 
   FrostSim.prototype.drainEvents = function () {
@@ -383,8 +397,15 @@
       } else {
         this.events.push({ type: 'death', id: target.id, kind: 'player', x: Math.round(target.x), y: Math.round(target.y) });
         this.events.push({ type: 'playerDown', id: target.id, name: target.name });
-        var anyAlive = false;
-        for (var i = 0; i < this.players.length; i++) if (this.players[i].alive && !this.players[i].left) anyAlive = true;
+        var anyAlive = false, anyOwn = false;
+        var ownKey = target.owner || target.id;
+        for (var i = 0; i < this.players.length; i++) {
+          if (this.players[i].alive && !this.players[i].left) {
+            anyAlive = true;
+            if ((this.players[i].owner || this.players[i].id) === ownKey) anyOwn = true;
+          }
+        }
+        if (!anyOwn) this.events.push({ type: 'groupDown', owner: ownKey, id: target.id });
         if (!anyAlive && this.status === 'running') this.end('defeat', null);
       }
     }
@@ -393,7 +414,8 @@
   FrostSim.prototype._bossLoot = function (boss, source) {
     // BOSS 必掉 1 件装备（随机品质），归属随机一名存活玩家
     var eq = rollEquipment(this.rng);
-    var alive = this.players.filter(function (p) { return p.alive && !p.left; });
+    var alive = this.players.filter(function (p) { return p.alive && !p.left && !p.companion; });
+    if (alive.length === 0) alive = this.players.filter(function (p) { return p.alive && !p.left; });
     if (alive.length === 0) alive = this.players.filter(function (p) { return !p.left; });
     if (alive.length === 0) alive = this.players;
     var owner = alive[Math.floor(this.rng() * alive.length)];
@@ -436,7 +458,7 @@
   FrostSim.prototype._spawnWave = function () {
     var cfg = this.pveConfig;
     this.phase = 'waves';
-    var count = cfg.perWave;
+    var count = cfg.infinite ? Math.min(8, cfg.perWave + Math.floor((this.wave - 1) / 5)) : cfg.perWave;
     for (var i = 0; i < count; i++) {
       var pos = this._randomSpawnPos(170);
       var hp = Math.round((44 + this.wave * 7 + this.bossKills * 14) * cfg.hpMul);
@@ -451,7 +473,7 @@
       });
       this.totalMinionsSpawned += 1;
     }
-    this.events.push({ type: 'wave', wave: this.wave, waves: cfg.waves, count: count, totalMinions: cfg.waves * cfg.perWave });
+    this.events.push({ type: 'wave', wave: this.wave, waves: cfg.waves, count: count, totalMinions: cfg.infinite ? 0 : cfg.waves * cfg.perWave, infinite: !!cfg.infinite });
   };
 
   FrostSim.prototype._spawnBoss = function () {
@@ -544,6 +566,7 @@
 
   FrostSim.prototype._doSkill = function (p, near) {
     var c = CHARACTERS[p.charId] || CHARACTERS.archer;
+    if (p.charId === 'snowman') { this._doSnowBarrage(p, near); return; }
     p.skillTimer = c.skillCd * p.cdMul;
     var target = near ? near.target : null;
     var ang = target ? Math.atan2(target.y - p.y, target.x - p.x) : p.facing;
@@ -583,29 +606,110 @@
       p.dashHit = {};
       p.stunTimer = 0;
       this.events.push({ type: 'dash', x: p.x, y: p.y, angle: ang });
-    } else if (p.charId === 'snowman') {
-      var tc = target ? { x: target.x, y: target.y } : { x: p.x + Math.cos(ang) * 120, y: p.y + Math.sin(ang) * 120 };
-      tc.x = clamp(tc.x, 20, WORLD.w - 20); tc.y = clamp(tc.y, 20, WORLD.h - 20);
-      var rr = 130;
-      var list = this.mode === 'pvp' ? this.players : this.enemies;
-      for (var k = 0; k < list.length; k++) {
-        var t2 = list[k];
-        if (t2 === p || !t2.alive || t2.left) continue;
-        if (this.mode === 'pvp' && t2.team === p.team) continue;
-        if (dist(tc.x, tc.y, t2.x, t2.y) <= rr + t2.r * 0.4) {
-          this._dealDamage(t2, p.atk * (26 / 18), p);
-          if (t2.alive) {
-            if (t2.kind === 'player') {
-              t2.stunTimer = Math.max(t2.stunTimer, 1.1);
-            } else {
-              t2.slowTimer = Math.max(t2.slowTimer, 2.4);
-              t2.slowMul = Math.max(t2.slowMul, 0.6);
-            }
+    }
+  };
+
+  /* 雪人技能1：雪球狂砸 —— 持续 5 秒，每秒 2 发（每 0.5 秒 1 发，共 10 发） */
+  FrostSim.prototype._doSnowBarrage = function (p, near) {
+    var c = CHARACTERS[p.charId] || CHARACTERS.snowman;
+    p.skillTimer = c.skillCd * p.cdMul;
+    p.facing = near && near.target ? Math.atan2(near.target.y - p.y, near.target.x - p.x) : p.facing;
+    p.barrage = { t: 5.0, acc: 0.5, count: 2 };
+    this.events.push({ type: 'skill', x: p.x, y: p.y, charId: 'snowman', name: c.skillName, angle: p.facing });
+    this.events.push({ type: 'aoe', x: Math.round(p.x), y: Math.round(p.y), radius: 88, kind: 'barrage' });
+    this._fireBarrageShot(p); // 第 1 发立即出手
+    p.barrage.count = 1;
+    p.barrage.acc = 0.5;
+  };
+
+  FrostSim.prototype._fireBarrageShot = function (p) {
+    var near = this._nearestEnemy(p);
+    var ang;
+    if (near && near.target) {
+      ang = Math.atan2(near.target.y - p.y, near.target.x - p.x) + (this.rng() - 0.5) * 0.18;
+    } else {
+      ang = this.t * 2.4 + (p.barrage ? p.barrage.count : 0) * 0.9;
+    }
+    this._spawnProjectile(p, ang, {
+      kind: 'snowball', speed: 430, dmg: p.atk * (10 / 18), life: 1.45, radius: 8, slow: 0.3, slowTime: 1.2
+    });
+    this.events.push({ type: 'shoot', x: p.x, y: p.y, angle: ang, kind: 'snowball' });
+  };
+
+  /* 雪人技能2：极寒暴雪（原技能） */
+  FrostSim.prototype._doSkill2 = function (p, near) {
+    var c = CHARACTERS[p.charId] || CHARACTERS.snowman;
+    if (p.charId !== 'snowman') return;
+    p.skill2Timer = c.skill2Cd * p.cdMul;
+    var target = near ? near.target : null;
+    var ang = target ? Math.atan2(target.y - p.y, target.x - p.x) : p.facing;
+    p.facing = ang;
+    this.events.push({ type: 'skill', x: p.x, y: p.y, charId: 'snowman', name: c.skill2Name, angle: ang });
+    var tc = target ? { x: target.x, y: target.y } : { x: p.x + Math.cos(ang) * 120, y: p.y + Math.sin(ang) * 120 };
+    tc.x = clamp(tc.x, 20, WORLD.w - 20); tc.y = clamp(tc.y, 20, WORLD.h - 20);
+    var rr = 130;
+    var list = this.mode === 'pvp' ? this.players : this.enemies;
+    for (var k = 0; k < list.length; k++) {
+      var t2 = list[k];
+      if (t2 === p || !t2.alive || t2.left) continue;
+      if (this.mode === 'pvp' && t2.team === p.team) continue;
+      if (dist(tc.x, tc.y, t2.x, t2.y) <= rr + t2.r * 0.4) {
+        this._dealDamage(t2, p.atk * (26 / 18), p);
+        if (t2.alive) {
+          if (t2.kind === 'player') {
+            t2.stunTimer = Math.max(t2.stunTimer, 1.1);
+          } else {
+            t2.slowTimer = Math.max(t2.slowTimer, 2.4);
+            t2.slowMul = Math.max(t2.slowMul, 0.6);
           }
         }
       }
-      this.events.push({ type: 'aoe', x: Math.round(tc.x), y: Math.round(tc.y), radius: rr, kind: 'blizzard' });
     }
+    this.events.push({ type: 'aoe', x: Math.round(tc.x), y: Math.round(tc.y), radius: rr, kind: 'blizzard' });
+  };
+
+  /* 队友 AI：保持射程、自动放技能、无敌人时跟随队长 */
+  FrostSim.prototype._aiThink = function (p, near, stunned) {
+    var c = CHARACTERS[p.charId] || CHARACTERS.archer;
+    var mx = 0, my = 0;
+    var t = near ? near.target : null;
+    if (t) {
+      var dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy) || 1;
+      var ux = dx / d, uy = dy / d;
+      var pref = c.range > 120 ? Math.max(100, c.range * 0.62) : Math.max(50, c.range * 0.7);
+      if (d > pref + 18) { mx = ux; my = uy; }
+      else if (d < pref - 44) { mx = -ux; my = -uy; }
+      else {
+        var s = Math.sin(this.t * 1.25 + p.slot * 1.7) >= 0 ? 1 : -1;
+        mx = -uy * s * 0.65; my = ux * s * 0.65;
+      }
+      if (!stunned) {
+        if (p.charId === 'snowman') {
+          if (p.skill2Timer <= 0 && d < c.range + 40) p.skill2Queued = true;
+          if (p.skillTimer <= 0 && d < 310 && !p.barrage) p.skillQueued = true;
+        } else if (p.skillTimer <= 0) {
+          if (d < c.range + 46) p.skillQueued = true;
+        }
+      }
+    } else {
+      var lead = null;
+      for (var i = 0; i < this.players.length; i++) {
+        var q = this.players[i];
+        if (q !== p && q.alive && !q.left && (q.owner || q.id) === (p.owner || p.id) && !q.ai) { lead = q; break; }
+      }
+      if (lead) {
+        var ldx = lead.x - p.x, ldy = lead.y - p.y, ld = Math.hypot(ldx, ldy);
+        if (ld > 115) { mx = ldx / ld; my = ldy / ld; }
+      } else {
+        mx = Math.cos(this.t * 0.9 + p.slot * 2.1) * 0.12;
+        my = Math.sin(this.t * 1.1 + p.slot * 1.3) * 0.12;
+      }
+    }
+    if (p.x < 64 && mx < 0) mx = 0.4;
+    if (p.x > WORLD.w - 64 && mx > 0) mx = -0.4;
+    if (p.y < 64 && my < 0) my = 0.4;
+    if (p.y > WORLD.h - 64 && my > 0) my = -0.4;
+    p.aiInput.mx = mx; p.aiInput.my = my;
   };
 
   /* ---------- 主更新 ---------- */
@@ -654,7 +758,7 @@
           p.respawnTimer -= dt;
           if (p.respawnTimer <= 0 && this.status === 'running') {
             p.alive = true; p.hp = p.maxHp; p.x = p.spawnX; p.y = p.spawnY;
-            p.atkTimer = 0; p.skillTimer = 0; p.stunTimer = 0; p.slowTimer = 0;
+            p.atkTimer = 0; p.skillTimer = 0; p.skill2Timer = 0; p.barrage = null; p.stunTimer = 0; p.slowTimer = 0;
             p.dashTimer = 0; p.vx = 0; p.vy = 0; p.respawnTimer = 0;
             p.facing = p.team === 0 ? 0 : Math.PI;
             this.events.push({ type: 'respawn', id: p.id, x: p.x, y: p.y });
@@ -664,12 +768,24 @@
       }
       if (p.atkTimer > 0) p.atkTimer = Math.max(0, p.atkTimer - dt);
       if (p.skillTimer > 0) p.skillTimer = Math.max(0, p.skillTimer - dt);
+      if (p.skill2Timer > 0) p.skill2Timer = Math.max(0, p.skill2Timer - dt);
+      if (p.barrage) {
+        p.barrage.t -= dt;
+        p.barrage.acc += dt;
+        while (p.barrage.acc >= 0.5 && p.barrage.count < 10) {
+          p.barrage.acc -= 0.5;
+          this._fireBarrageShot(p);
+          p.barrage.count += 1;
+        }
+        if (p.barrage.t <= 0 || p.barrage.count >= 10) p.barrage = null;
+      }
       if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
       if (p.slowTimer > 0) { p.slowTimer -= dt; if (p.slowTimer <= 0) p.slowMul = 0; }
       if (p.stunTimer > 0) { p.stunTimer = Math.max(0, p.stunTimer - dt); }
 
       var stunned = p.stunTimer > 0;
       var near = this._nearestEnemy(p);
+      if (p.ai) this._aiThink(p, near, stunned);
 
       // 冲锋位移
       if (p.dashTimer > 0) {
@@ -699,8 +815,9 @@
         continue;
       }
 
-      // 移动
-      var mx = p.input.mx, my = p.input.my;
+      // 移动（AI 使用 aiInput）
+      var mx = p.ai ? p.aiInput.mx : p.input.mx;
+      var my = p.ai ? p.aiInput.my : p.input.my;
       var speed = p.speed * (p.slowTimer > 0 ? (1 - p.slowMul) : 1);
       if (stunned) { mx = 0; my = 0; }
       p.vx = mx * speed; p.vy = my * speed;
@@ -721,7 +838,14 @@
       // 技能
       if (p.skillQueued) {
         p.skillQueued = false;
-        if (!stunned && p.skillTimer <= 0) this._doSkill(p, near);
+        if (!stunned && p.skillTimer <= 0) {
+          if (p.charId === 'snowman') this._doSnowBarrage(p, near);
+          else this._doSkill(p, near);
+        }
+      }
+      if (p.skill2Queued) {
+        p.skill2Queued = false;
+        if (!stunned && p.charId === 'snowman' && p.skill2Timer <= 0) this._doSkill2(p, near);
       }
     }
   };
@@ -881,20 +1005,21 @@
     if (this.waveDelay > 0 || this.pendingNextWave) return;
     if (this.enemies.length > 0) return;
     var cfg = this.pveConfig;
+    var inf = !!cfg.infinite;
     if (this.phase === 'waves') {
       if (cfg.bossEvery > 0 && this.wave % cfg.bossEvery === 0) {
         this._spawnBoss();
         return;
       }
-      if (this.wave >= cfg.waves) { this.end('victory', null); return; }
+      if (!inf && this.wave >= cfg.waves) { this.end('victory', null); return; }
       this.pendingNextWave = true;
       this.waveDelay = 1.0;
-      this.events.push({ type: 'waveClear', wave: this.wave, nextIn: 1.0 });
+      this.events.push({ type: 'waveClear', wave: this.wave, nextIn: 1.0, infinite: inf });
     } else if (this.phase === 'boss') {
-      if (this.wave >= cfg.waves) { this.end('victory', null); return; }
+      if (!inf && this.wave >= cfg.waves) { this.end('victory', null); return; }
       this.pendingNextWave = true;
       this.waveDelay = 1.2;
-      this.events.push({ type: 'waveClear', wave: this.wave, nextIn: 1.2 });
+      this.events.push({ type: 'waveClear', wave: this.wave, nextIn: 1.2, infinite: inf });
     }
   };
 
@@ -946,7 +1071,8 @@
     var mul = multiplier === undefined || multiplier === null ? 1 : multiplier;
     var baseGold = this.minionKills; // 1 小兵 = 1 金币
     var gold = Math.floor(baseGold * mul + 1e-9);
-    var owned = this.drops.filter(function (d) { return d.ownerId === playerId; });
+    var ids = Array.isArray(playerId) ? playerId : [playerId];
+    var owned = this.drops.filter(function (d) { return ids.indexOf(d.ownerId) >= 0; });
     var equips = [];
     for (var i = 0; i < owned.length; i++) {
       var keep = mul >= 1 ? true : (((rng || Math.random)()) < mul);
@@ -961,7 +1087,8 @@
       materialsDropped: [],
       minionKills: this.minionKills,
       bossKills: this.bossKills,
-      totalMinions: this.pveConfig ? this.pveConfig.waves * this.pveConfig.perWave : 0,
+      totalMinions: this.pveConfig ? (this.pveConfig.infinite ? 0 : this.pveConfig.waves * this.pveConfig.perWave) : 0,
+      infinite: !!(this.pveConfig && this.pveConfig.infinite),
       dropsLost: owned.length - equips.length
     };
   };
@@ -976,6 +1103,10 @@
         facing: Math.round(p.facing * 1000) / 1000,
         atkTimer: p.atkTimer, skillTimer: Math.round(p.skillTimer * 100) / 100,
         skillCd: CHARACTERS[p.charId].skillCd * p.cdMul,
+        skill2Timer: Math.round(p.skill2Timer * 100) / 100,
+        skill2Cd: (CHARACTERS[p.charId].skill2Cd || 0) * p.cdMul,
+        barrage: p.barrage ? Math.round(p.barrage.t * 100) / 100 : 0,
+        owner: p.owner || p.id, companion: !!p.companion,
         stunTimer: Math.round(p.stunTimer * 100) / 100,
         slowTimer: Math.round(p.slowTimer * 100) / 100,
         dashTimer: p.dashTimer, respawnTimer: Math.round(p.respawnTimer * 100) / 100,
@@ -1008,8 +1139,9 @@
       endReason: this.endReason, winnerId: this.winnerId,
       wave: this.wave, phase: this.phase, waveDelay: this.waveDelay,
       minionKills: this.minionKills, bossKills: this.bossKills,
-      totalMinions: this.pveConfig ? this.pveConfig.waves * this.pveConfig.perWave : 0,
+      totalMinions: this.pveConfig ? (this.pveConfig.infinite ? 0 : this.pveConfig.waves * this.pveConfig.perWave) : 0,
       waves: this.pveConfig ? this.pveConfig.waves : 0,
+      infinite: !!(this.pveConfig && this.pveConfig.infinite),
       bossEvery: this.pveConfig ? this.pveConfig.bossEvery : 0,
       pvp: { target: this.pvp.target, timeLeft: Math.round(this.pvp.timeLeft * 10) / 10, kills: Object.assign({}, this.pvp.kills) },
       players: players, enemies: enemies, projectiles: projs, hazards: hazards,

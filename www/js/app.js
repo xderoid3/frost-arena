@@ -20,7 +20,7 @@
       unlocked: ['archer', 'swordsman', 'vanguard'],
       customChars: [], customCounter: 0,
       equipment: [], equipped: null,
-      selectedChar: 'archer', pveMode: 'big',
+      selectedChar: 'archer', pveMode: 'endless', lineup: ['archer'], lineupBought: 0,
       name: '玩家' + Math.floor(1000 + Math.random() * 9000),
       stats: { runs: 0, kills: 0, pveWins: 0, pvpWins: 0 },
       consoleLog: [
@@ -45,7 +45,16 @@
     if (typeof s.consoleLog[0] === 'string') s.consoleLog = s.consoleLog.map(function (t) { return { t: t, c: '' }; });
     s.consoleLog = s.consoleLog.slice(-60);
     s.stats = Object.assign({ runs: 0, kills: 0, pveWins: 0, pvpWins: 0 }, s.stats || {});
-    s.pveMode = s.pveMode === 'small' ? 'small' : 'big';
+    s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless') ? s.pveMode : 'endless';
+    s.lineupBought = Math.max(0, Math.min(3, Math.floor(Number(s.lineupBought) || 0)));
+    var cap0 = Math.min(5, 2 + s.lineupBought);
+    var unlockedMap = {};
+    s.unlocked.forEach(function (id) { unlockedMap[id] = 1; });
+    if (!s.selectedChar || !unlockedMap[s.selectedChar]) s.selectedChar = s.unlocked.indexOf('archer') >= 0 ? 'archer' : (s.unlocked[0] || 'archer');
+    if (!Array.isArray(s.lineup)) s.lineup = [s.selectedChar];
+    s.lineup = s.lineup.filter(function (id, i, arr) { return id && unlockedMap[id] && arr.indexOf(id) === i; });
+    if (s.lineup.indexOf(s.selectedChar) < 0) s.lineup.unshift(s.selectedChar);
+    if (s.lineup.length > cap0) s.lineup = s.lineup.slice(0, cap0);
     s.name = String(s.name || '').slice(0, 12) || ('玩家' + Math.floor(1000 + Math.random() * 9000));
     s.muted = !!s.muted;
     return s;
@@ -151,10 +160,70 @@
   }
   function getRosterEntry(id) { return getRoster().find(function (r) { return r.id === id; }) || null; }
   function ensureSelection() {
+    normalizeLineup();
     var roster = getRoster();
     var cur = roster.find(function (r) { return r.id === save.selectedChar && r.unlocked; });
     if (!cur) { cur = roster.find(function (r) { return r.unlocked; }) || roster[0]; save.selectedChar = cur.id; }
     return cur;
+  }
+  function lineupCap() { return Math.min(5, 2 + (save.lineupBought || 0)); }
+  function lineupNextCost() { return Math.pow(100, (save.lineupBought || 0) + 1); }
+  function normalizeLineup() {
+    var roster = getRoster();
+    var unlockedIds = roster.filter(function (r) { return r.unlocked; }).map(function (r) { return r.id; });
+    if (!save.selectedChar || unlockedIds.indexOf(save.selectedChar) < 0) save.selectedChar = unlockedIds.indexOf('archer') >= 0 ? 'archer' : (unlockedIds[0] || 'archer');
+    var arr = Array.isArray(save.lineup) ? save.lineup : [];
+    arr = arr.filter(function (id, i) { return unlockedIds.indexOf(id) >= 0 && arr.indexOf(id) === i; });
+    arr = [save.selectedChar].concat(arr.filter(function (x) { return x !== save.selectedChar; }));
+    var cap = lineupCap();
+    if (arr.length > cap) arr = arr.slice(0, cap);
+    save.lineup = arr;
+  }
+  function lineupMembers() {
+    normalizeLineup();
+    var roster = getRoster();
+    var out = [];
+    save.lineup.forEach(function (id) { var r = roster.find(function (x) { return x.id === id && x.unlocked; }); if (r) out.push(r); });
+    if (!out.length) out.push(ensureSelection());
+    return out;
+  }
+  function addToLineupAsMain(id) {
+    save.selectedChar = id;
+    save.lineup = [id].concat((save.lineup || []).filter(function (x) { return x !== id; })).slice(0, lineupCap());
+  }
+  function setMainChar(id) {
+    var r = getRosterEntry(id); if (!r || !r.unlocked) return;
+    addToLineupAsMain(id);
+    saveNow(); SFX('click'); renderHome();
+  }
+  function toggleLineup(id) {
+    var r = getRosterEntry(id); if (!r || !r.unlocked) return;
+    normalizeLineup();
+    var idx = save.lineup.indexOf(id);
+    if (idx >= 0) {
+      if (id === save.selectedChar) { toast('主战角色不能下阵，先切换其他主战', 'warn'); return; }
+      save.lineup.splice(idx, 1);
+      toast('已下阵「' + r.name + '」');
+    } else {
+      if (save.lineup.length >= lineupCap()) {
+        toast('阵容已满（' + save.lineup.length + '/' + lineupCap() + '），先扩容或下阵其他角色', 'err');
+        SFX('hit'); return;
+      }
+      save.lineup.push(id);
+      toast('已上阵「' + r.name + '」');
+    }
+    SFX('click'); saveNow(); renderHome();
+  }
+  function expandLineup() {
+    var cap = lineupCap();
+    if (cap >= 5) { toast('阵容已达上限 5 人', 'warn'); return; }
+    var cost = lineupNextCost();
+    if (save.gold < cost) { toast('金币不足：扩容需要 ' + cost + ' 金币，还差 ' + (cost - save.gold), 'err'); SFX('hit'); return; }
+    save.gold -= cost;
+    save.lineupBought = Math.min(3, (save.lineupBought || 0) + 1);
+    saveNow(); SFX('win');
+    toast('🎉 阵容扩容成功！上限提升至 ' + lineupCap() + ' 人', 'gold');
+    renderHome();
   }
   function equippedItem() {
     if (!save.equipped) return null;
@@ -170,7 +239,8 @@
       atk: +(c.atk * (1 + (b.atkPct || 0))).toFixed(1),
       spd: Math.round(c.speed * (1 + (b.spdPct || 0))),
       as: (1 / (c.atkCd * cdm)),
-      skillCd: c.skillCd * cdm
+      skillCd: c.skillCd * cdm,
+      skill2Cd: (c.skill2Cd || 0) * cdm
     };
   }
   function statPills(stats) {
@@ -232,12 +302,12 @@
   }
   function unlockChar(id) {
     var r = getRosterEntry(id); if (!r) return;
-    if (r.unlocked) { save.selectedChar = id; saveNow(); renderHome(); return; }
+    if (r.unlocked) { addToLineupAsMain(id); saveNow(); renderHome(); return; }
     var cost = r.cost || { gold: 0, materials: {} };
     if (!canAfford(cost)) { toast('解锁失败：' + missingText(cost), 'err'); SFX('hit'); return; }
     spendCost(cost);
     if (save.unlocked.indexOf(id) < 0) save.unlocked.push(id);
-    save.selectedChar = id;
+    addToLineupAsMain(id);
     saveNow();
     toast('🎉 已解锁「' + r.name + '」！', 'gold');
     SFX('win');
@@ -271,24 +341,69 @@
     $('statAtk').textContent = st.atk;
     $('statSpd').textContent = st.spd;
     $('statAs').textContent = st.as.toFixed(2) + '/s';
+    $('heroSkillTag').textContent = c.skill2Name ? '主动技能 1' : '主动技能';
     $('heroSkillName').textContent = c.skillName;
     $('heroSkillDesc').textContent = c.skillDesc;
     $('heroSkillCd').textContent = 'CD ' + st.skillCd.toFixed(1) + 's';
+    var box2 = $('heroSkill2Box');
+    if (c.skill2Name) {
+      box2.classList.remove('hidden');
+      $('heroSkill2Name').textContent = c.skill2Name;
+      $('heroSkill2Desc').textContent = c.skill2Desc || '';
+      $('heroSkill2Cd').textContent = 'CD ' + (st.skill2Cd || 0).toFixed(1) + 's';
+    } else {
+      box2.classList.add('hidden');
+    }
+  }
+  function renderLineupPanel() {
+    var members = lineupMembers();
+    var cap = lineupCap();
+    $('lineupCount').textContent = members.length + '/' + cap;
+    var chips = members.map(function (r) {
+      var main = r.id === save.selectedChar;
+      return '<span class="lineup-chip ' + (main ? 'main' : '') + '" data-chip-main="' + esc(r.id) + '" title="点击设为主战">' + (main ? '⭐ ' : '') + esc(r.name) + (main ? ' · 主战' : '') +
+        (main ? '' : '<button class="chip-x" data-lineup-remove="' + esc(r.id) + '" type="button" title="下阵">✕</button>') + '</span>';
+    }).join('');
+    var emptySlots = Math.max(0, cap - members.length);
+    for (var i = 0; i < emptySlots; i++) chips += '<span class="lineup-chip" style="opacity:.45;cursor:default">＋ 空位</span>';
+    $('lineupChips').innerHTML = chips;
+    var btn = $('btnExpandLineup');
+    if (!btn) return;
+    if (cap >= 5) {
+      btn.textContent = '阵容已满 · 上限 5 人';
+      btn.disabled = true;
+      btn.setAttribute('data-cost', '0');
+    } else {
+      var cost = lineupNextCost();
+      btn.disabled = false;
+      btn.textContent = '扩容 +1 · 需 ' + cost + ' 金币（上限 5）';
+      btn.setAttribute('data-cost', String(cost));
+    }
   }
   function renderRoster() {
     var sel = ensureSelection();
     var roster = getRoster();
+    var lineup = save.lineup || [];
     var html = roster.map(function (r) {
       var c = r.char;
       var locked = !r.unlocked;
       var costStr = locked ? FC.costText(r.cost) : '';
-      return '<div class="char-card ' + (r.id === sel.id ? 'selected ' : '') + (locked ? 'locked' : '') + '" data-id="' + esc(r.id) + '" role="button" tabindex="0">' +
+      var isMain = r.id === sel.id;
+      var inLine = lineup.indexOf(r.id) >= 0;
+      var actionHtml;
+      if (locked) {
+        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : '解锁角色') + '</button></div>';
+      } else {
+        actionHtml = '<div class="char-action"><div class="char-action-row"><span class="char-lineup-tag">' + (isMain ? '⭐ 主战' : (inLine ? '✅ 已上阵' : '未上阵')) + '</span>' +
+          (isMain ? '' : '<button class="btn btn-small ' + (inLine ? 'btn-ghost' : 'btn-ice') + ' char-lineup-btn" data-lineup="' + esc(r.id) + '" type="button">' + (inLine ? '下阵' : '上阵') + '</button>') + '</div></div>';
+      }
+      return '<div class="char-card ' + (isMain ? 'selected ' : '') + (inLine ? 'in-lineup ' : '') + (locked ? 'locked' : '') + '" data-id="' + esc(r.id) + '" role="button" tabindex="0">' +
         '<div class="char-portrait"><canvas class="char-canvas" data-char="' + esc(r.archetype) + '"></canvas>' + (locked ? '<div class="char-lock-mask">🔒</div>' : '') + '</div>' +
         '<div class="char-body">' +
           '<div class="char-name">' + esc(r.name) + '</div>' +
-          '<div class="char-sub"><span class="char-role-tag">' + esc(c.role) + '</span>' + (r.builtin ? (r.unlocked ? '<span class="char-free-tag">已解锁</span>' : '') : '<span class="char-custom-tag">自定义</span>') + '</div>' +
+          '<div class="char-sub"><span class="char-role-tag">' + esc(c.role) + '</span>' + (r.builtin ? (r.unlocked ? '<span class="char-free-tag">已解锁</span>' : '') : '<span class="char-custom-tag">自定义</span>') + (inLine && !isMain ? '<span class="char-free-tag">阵容成员</span>' : '') + '</div>' +
           '<div class="char-mini-stats">生命 ' + c.hp + ' · 攻击 ' + c.atk + ' · 速度 ' + c.speed + '</div>' +
-          (locked ? '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : '解锁角色') + '</button></div>' : '') +
+          actionHtml +
         '</div></div>';
     }).join('');
     var root = $('roster');
@@ -296,6 +411,7 @@
     root.querySelectorAll('.char-canvas').forEach(function (cv) { try { R.drawPortrait(cv, cv.getAttribute('data-char')); } catch (e) {} });
   }
   function renderModeCards() {
+    if (!Core.PVE_PRESETS[save.pveMode]) save.pveMode = 'big';
     document.querySelectorAll('.mode-card').forEach(function (el) { el.classList.toggle('active', el.getAttribute('data-mode') === save.pveMode); });
     var p = Core.PVE_PRESETS[save.pveMode] || Core.PVE_PRESETS.big;
     $('startModeLabel').textContent = p.label;
@@ -318,7 +434,7 @@
   }
   function renderHome() {
     if (!save.consoleLog || !save.consoleLog.length) save.consoleLog = defaultSave().consoleLog;
-    renderChips(); renderHero(); renderRoster(); renderModeCards(); renderEquip(); renderConsole();
+    renderChips(); renderHero(); renderRoster(); renderLineupPanel(); renderModeCards(); renderEquip(); renderConsole();
   }
 
   /* ============================================================
@@ -388,17 +504,6 @@
   var keyState = {};
   var joy = { active: false, id: null, x: 0, y: 0 };
 
-  function resolveWsUrl() {
-    var host = location.hostname;
-    if ((host === 'localhost' || host === '127.0.0.1') && location.protocol !== 'file:') return 'ws://' + host + ':8787/ws';
-    return CFG.WS_URL || '';
-  }
-  function resolveHealthUrl() {
-    var host = location.hostname;
-    if ((host === 'localhost' || host === '127.0.0.1') && location.protocol !== 'file:') return 'http://' + host + ':8787/health';
-    return CFG.HEALTH_URL || '';
-  }
-
   var battleToastTimer = null;
   function battleToast(text, cls, ms) {
     var el = $('battleToast'); if (!el) return;
@@ -420,6 +525,16 @@
     $('btnExitBattle').textContent = b.mode === 'pvp' ? '🏳 认输退出' : '← 退出并结算';
     var c = Core.CHARACTERS[b.myCharId] || Core.CHARACTERS.archer;
     $('skillBtnName').textContent = c.skillName;
+    if (b.dom && b.dom.skill2Btn) {
+      if (c.skill2Name) {
+        b.dom.skill2Btn.classList.remove('hidden');
+        b.dom.skill2Name.textContent = c.skill2Name;
+        b.dom.skill2Cd.textContent = '';
+      } else {
+        b.dom.skill2Btn.classList.add('hidden');
+        b.dom.skill2Cd.textContent = '';
+      }
+    }
     $('battleRoleTag').textContent = c.name;
     $('teamStrip').innerHTML = '';
     b._teamHtml = '';
@@ -431,17 +546,20 @@
     $('app').classList.add('hidden');
     $('battleScreen').classList.remove('hidden');
     b.renderer = new R.ArenaRenderer($('gameCanvas'));
-    b.input = { mx: 0, my: 0, skillQueued: false };
+    b.input = { mx: 0, my: 0, skillQueued: false, skill2Queued: false };
     b.keys = {};
     b.dom = {
       title: $('battleTitle'), sub: $('battleSub'), score: $('battleScore'), bossBar: $('bossBar'), bossFill: $('bossFill'), bossText: $('bossHpText'),
-      team: $('teamStrip'), skillBtn: $('btnSkill'), skillName: $('skillBtnName'), skillCd: $('skillCdText'), respawn: $('pvpRespawn'), exit: $('btnExitBattle')
+      team: $('teamStrip'), skillBtn: $('btnSkill'), skillName: $('skillBtnName'), skillCd: $('skillCdText'),
+      skill2Btn: $('btnSkill2'), skill2Name: $('skillBtnName2'), skill2Cd: $('skillCdText2'),
+      respawn: $('pvpRespawn'), exit: $('btnExitBattle')
     };
     if (b.type === 'single') {
       b.dom.title.textContent = '单机 PVE · ' + (b.config.label || '自定义');
       b.latest = b.sim.snapshot(false);
     } else {
-      b.dom.title.textContent = b.mode === 'pvp' ? '联机 PVP · 1v1 随机匹配' : ('联机 PVE · ' + ((b.config && (b.config.label || '自定义')) || '自定义'));
+      var tag = '公共中继 ' + (b.mode === 'pvp' ? 'PVP · 1v1' : ('PVE · ' + ((b.config && (b.config.label || '自定义')) || '自定义')));
+      b.dom.title.textContent = tag;
     }
     resetBattleUI(b);
     b.lastTs = 0; b.acc = 0;
@@ -455,12 +573,23 @@
     if (b.renderer) { try { b.renderer.destroy(); } catch (e) {} b.renderer = null; }
   }
 
+  function cleanupSession(sess) {
+    if (!sess) return;
+    sess.closed = true;
+    stopMatchTimer(sess);
+    if (sess.seekTimer) { clearInterval(sess.seekTimer); sess.seekTimer = null; }
+    if (sess.startTimer) { clearTimeout(sess.startTimer); sess.startTimer = null; }
+    if (sess.pingTimer) { clearInterval(sess.pingTimer); sess.pingTimer = null; }
+    if (sess.client) { try { sess.client.close(); } catch (e) {} sess.client = null; }
+    if (netSession === sess) netSession = null;
+  }
+
   function finishBattleToHome() {
     var b = battle;
     if (b) {
       var sess = b.session;
       stopBattle(b);
-      if (sess) { sess.closed = true; if (sess.timer) { clearInterval(sess.timer); sess.timer = null; } try { sess.client.close(); } catch (e) {} if (netSession === sess) netSession = null; }
+      if (sess) cleanupSession(sess);
     }
     battle = null;
     keyState = {}; joy.active = false;
@@ -484,61 +613,104 @@
     if (len > 1) { mx /= len; my /= len; }
     return { mx: mx, my: my };
   }
-  function queueSkill() {
+  function queueSkill(which) {
     if (!battle || battle.paused || battle.finished || battle.settled) return;
     if (modalOpen()) return;
-    battle.input.skillQueued = true;
+    if (which === 2) battle.input.skill2Queued = true;
+    else battle.input.skillQueued = true;
   }
 
   function handleBattleEvents(b, evs) {
     if (!evs || !evs.length) return;
     b.renderer.pushEvents(evs);
+    var online = b.type === 'host' || b.type === 'guest' || b.type === 'net';
     for (var i = 0; i < evs.length; i++) {
       var ev = evs[i];
       if (ev.type === 'wave') { if (ev.wave > 1) { battleToast('第 ' + ev.wave + ' 波来袭', '', 1200); SFX('wave'); } }
       else if (ev.type === 'waveClear') { if (ev.nextIn) battleToast('第 ' + ev.wave + ' 波清空', '', 900); }
       else if (ev.type === 'bossSpawn') { battleToast('👑 BOSS 登场 · 冰霜巨像', 'boss', 2400); SFX('boss'); }
-      else if (ev.type === 'drop') { battleToast('✨ 掉落装备：' + (ev.equip && ev.equip.name || '装备') + (b.type === 'net' ? '（结算时 20% 保留）' : ''), 'gold', 2300); SFX('coin'); }
+      else if (ev.type === 'drop') { battleToast('✨ 掉落装备：' + (ev.equip && ev.equip.name || '装备') + (online ? '（结算时 20% 保留）' : ''), 'gold', 2300); SFX('coin'); }
       else if (ev.type === 'pvpKill') {
         if (ev.killer === b.myId) { battleToast('你击败了对手！', 'gold', 1300); SFX('coin'); }
-        else { battleToast('你被击败了，即将复活…', 'warn', 1500); SFX('hit'); }
+        else if (ev.victim === b.myId) { battleToast('你被击败了，即将复活…', 'warn', 1500); SFX('hit'); }
       }
       else if (ev.type === 'hit') SFX('hit');
       else if (ev.type === 'shoot') SFX('shoot');
       else if (ev.type === 'skill') SFX('skill');
       else if (ev.type === 'gold') SFX('coin');
-      else if (ev.type === 'playerDown') { if (ev.id !== b.myId) battleToast('队友 ' + ev.name + ' 阵亡', 'warn', 1900); }
+      else if (ev.type === 'playerDown') { if (ev.id !== b.controlledId && ev.id !== b.myId) battleToast('队友 ' + ev.name + ' 阵亡', 'warn', 1900); }
       else if (ev.type === 'respawn') { battleToast('已复活！', '', 900); }
       else if (ev.type === 'teammateLeft') { battleToast('队友已离开，战斗继续', 'warn', 1900); }
+      else if (ev.type === 'playerLeft') { battleToast((ev.name || '队友') + ' 已离开，战斗继续', 'warn', 1900); }
     }
   }
 
+  /* 统一控制权：主战阵亡后自动接管下一名存活队友（PVP 保持原角色等待复活） */
+  function syncControlled(b, players) {
+    if (!players || !players.length) return null;
+    var cur = players.find(function (p) { return p.id === b.controlledId; });
+    if (cur && (cur.alive || b.mode === 'pvp')) return cur;
+    if (cur && !cur.alive && b.mode !== 'pvp') {
+      var next = players.find(function (p) { return (p.owner || p.id) === b.ownerId && p.alive && !p.left; });
+      if (next && next.id !== b.controlledId) {
+        var prevChar = b.myCharId;
+        b.controlledId = next.id; b.myId = next.id; b.myCharId = next.charId;
+        if (b.dom && next.charId !== prevChar) {
+          var c = Core.CHARACTERS[next.charId] || Core.CHARACTERS.archer;
+          if (c.skill2Name) { b.dom.skill2Btn.classList.remove('hidden'); b.dom.skill2Name.textContent = c.skill2Name; }
+          else b.dom.skill2Btn.classList.add('hidden');
+          if (b.dom.skillName) b.dom.skillName.textContent = c.skillName;
+          $('battleRoleTag').textContent = c.name;
+        }
+        battleToast('切换控制：' + next.name, '', 1400);
+        return next;
+      }
+    }
+    return cur || null;
+  }
+
   /* ---------------- 单机 PVE ---------------- */
+  function buildLocalPlayers() {
+    var members = lineupMembers();
+    var bonuses = currentBonuses();
+    return members.map(function (r, i) {
+      return {
+        id: i === 0 ? 'local' : ('local_' + i), name: i === 0 ? save.name : r.name,
+        charId: r.archetype, bonuses: bonuses, owner: 'local', companion: i > 0, ai: i > 0
+      };
+    });
+  }
+
   function startSinglePve() {
     var sel = ensureSelection();
     if (!sel.unlocked) { toast('请先解锁该角色', 'err'); return; }
-    var modeId = save.pveMode === 'small' ? 'small' : 'big';
+    var modeId = (save.pveMode === 'small' || save.pveMode === 'big' || save.pveMode === 'endless') ? save.pveMode : 'big';
     var cfg = Object.assign({}, Core.PVE_PRESETS[modeId]);
-    var sim = new Core.FrostSim({
-      mode: 'pve', seed: Core.makeSeed(), config: cfg,
-      players: [{ id: 'local', name: save.name, charId: sel.archetype, bonuses: currentBonuses() }]
-    });
+    var players = buildLocalPlayers();
+    var sim = new Core.FrostSim({ mode: 'pve', seed: Core.makeSeed(), config: cfg, players: players });
     var b = {
-      type: 'single', mode: 'pve', sim: sim, config: cfg, myId: 'local', myCharId: sel.archetype,
-      settled: false, finished: false, paused: false, exiting: false, pendingSettleAt: 0
+      type: 'single', mode: 'pve', sim: sim, config: cfg, myId: 'local', controlledId: 'local', myCharId: players[0].charId,
+      ownerId: 'local', settled: false, finished: false, paused: false, exiting: false, pendingSettleAt: 0
     };
     SFX('click');
     openBattleScreen(b);
-    battleToast('单机 PVE · ' + cfg.label + ' · 死亡或退出都会结算', '', 1900);
+    battleToast('单机 PVE · ' + cfg.label + ' · 阵容 ' + players.length + ' 人 · 死亡或退出都会结算', '', 2100);
+  }
+
+  function singleTeamIds(b) {
+    return b.sim.players.filter(function (p) { return (p.owner || p.id) === 'local'; }).map(function (p) { return p.id; });
   }
 
   function settleSingle(b, reason) {
     if (b.settled) return;
     b.settled = true; b.paused = true; b.finished = true;
-    var reward = b.sim.settlePve('local', 1);
+    var reward = b.sim.settlePve(singleTeamIds(b), 1);
     var newItems = applyRewardToSave(reward, reason);
     SFX(reason === 'victory' ? 'win' : 'lose');
-    showSettlementModal({ reason: reason, reward: reward, config: b.config, online: false, newItems: newItems, simWave: b.sim.wave, simWaves: b.config.waves });
+    showSettlementModal({
+      reason: reason, reward: reward, config: b.config, online: false, newItems: newItems,
+      simWave: b.sim.wave, simWaves: b.config.infinite ? '∞' : b.config.waves
+    });
   }
 
   function applyRewardToSave(reward, reason) {
@@ -552,7 +724,6 @@
       save.equipment.push(item); newItems.push(item);
       if (!save.equipped || Core.equipScore(item) > Core.equipScore(equippedItem())) save.equipped = item.uid;
     });
-    // 材料系统未开放：materials 恒为空数组
     save.stats.runs = (save.stats.runs || 0) + 1;
     save.stats.kills = (save.stats.kills || 0) + (reward.minionKills || 0);
     if (reason === 'victory') save.stats.pveWins = (save.stats.pveWins || 0) + 1;
@@ -560,68 +731,132 @@
     return newItems;
   }
 
-  /* ---------------- 联机会话 ---------------- */
+  /* ---------------- 公共免费联机（MQTT 中继 + 房主权威） ---------------- */
   var netSession = null;
 
+  function mqttRoot() { return String(CFG.MQTT_TOPIC || 'frost-arena/v2/r7k9x3').replace(/\/+$/, ''); }
+  function lobbyTopic(mode) { return mqttRoot() + '/lobby/' + mode; }
+  function inboxTopic(id) { return mqttRoot() + '/in/' + id; }
+  function roomTopic(id) { return mqttRoot() + '/room/' + id; }
+  function genClientId() { return 'c' + Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 8); }
+  function charName(id) { return (Core.CHARACTERS[id] || Core.CHARACTERS.archer).name; }
+
+  function myLineupInfo() {
+    return lineupMembers().map(function (r) { return { charId: r.archetype, name: r.name }; });
+  }
+  function myEquipInfo() { var eq = equippedItem(); return eq ? { tplId: eq.tplId } : null; }
+  function bonusesForInfo(info) {
+    if (!info || !info.equip || !info.equip.tplId) return null;
+    return Core.sanitizeBonuses(Core.bonusesFromEquip({ tplId: info.equip.tplId }));
+  }
+  function normalizeLineupInfo(list, fallbackChar) {
+    var out = [];
+    (Array.isArray(list) ? list : []).forEach(function (x) {
+      if (!x) return;
+      var cid = Core.CHARACTERS[x.charId] ? x.charId : null;
+      if (!cid) return;
+      out.push({ charId: cid, name: String(x.name || Core.CHARACTERS[cid].name).slice(0, 12) });
+    });
+    if (!out.length) { var fb = Core.CHARACTERS[fallbackChar] ? fallbackChar : 'archer'; out.push({ charId: fb, name: Core.CHARACTERS[fb].name }); }
+    return out.slice(0, 5);
+  }
+
   function createSession(mode, config) {
+    var id = genClientId();
+    var sel = ensureSelection();
     var sess = {
-      mode: mode, config: config, client: null, phase: 'idle', closed: false,
-      id: null, roomId: null, you: null, players: [], matchConfig: null, timer: null, countdownTimer: null,
-      matchStart: 0, queuePos: 0, online: null, queueLen: 0
+      mode: mode, config: config || null, id: id, client: null, phase: 'idle', closed: false,
+      roomId: null, roomTopic: null, guestId: null, hostId: null, guestInfo: null, hostInfo: null,
+      me: null, isHost: false, matched: false, matchConfig: mode === 'pve' ? config : null,
+      timer: null, countdownTimer: null, seekTimer: null, startTimer: null, pingTimer: null,
+      matchStart: 0, countdownEnd: 0, seen: {}, lastJoin: {}, online: 1, queuePos: 1, queueLen: 1,
+      guestGone: false, settled: {}, guestInput: null, lastGuestSeen: 0
     };
-    sess.client = new Net.Client(
-      function (m) { handleNetMessage(sess, m); },
-      function (status, info) { handleNetStatus(sess, status, info); }
-    );
+    sess.me = { from: id, name: save.name, charId: sel.archetype, lineup: myLineupInfo(), equip: myEquipInfo() };
     return sess;
   }
 
+  function attachClient(sess) {
+    sess.client = new Net.MqttClient({
+      url: CFG.MQTT_URL || 'wss://broker.emqx.io:8084/mqtt',
+      clientId: 'fa_' + sess.id + '_' + Math.random().toString(36).slice(2, 5),
+      onMessage: function (topic, m) { handleMqttMessage(sess, topic, m); },
+      onStatus: function (st, info) { handleNetStatus(sess, st, info); }
+    });
+  }
+
   function stopMatchTimer(sess) {
+    if (!sess) return;
     if (sess.timer) { clearInterval(sess.timer); sess.timer = null; }
     if (sess.countdownTimer) { clearInterval(sess.countdownTimer); sess.countdownTimer = null; }
   }
+  function liveOnline(sess) {
+    var now = Date.now(), n = 1;
+    Object.keys(sess.seen || {}).forEach(function (id) { if (now - (sess.seen[id].ts || 0) < 4500) n++; });
+    return n;
+  }
   function updateMatchTimer(sess) {
     var el = $('mwTimer'); if (el) el.textContent = Math.max(0, Math.floor((Date.now() - (sess.matchStart || Date.now())) / 1000));
-    var p = $('mwPos'); if (p && sess.queuePos) p.textContent = sess.queuePos;
-    var on = $('mwOnline'); if (on && sess.online !== null) on.textContent = sess.online;
-    var q = $('mwQueue'); if (q && sess.queueLen !== null) q.textContent = sess.queueLen;
+    var online = liveOnline(sess);
+    sess.online = online; sess.queueLen = online; sess.queuePos = 1;
+    var p = $('mwPos'); if (p) p.textContent = sess.queuePos;
+    var on = $('mwOnline'); if (on) on.textContent = online;
+    var q = $('mwQueue'); if (q) q.textContent = online;
     if (sess.phase === 'matched' && sess.countdownEnd) {
       var cd = Math.max(1, Math.ceil((sess.countdownEnd - Date.now()) / 1000));
       var ce = $('countdownBig'); if (ce) ce.textContent = cd;
     }
   }
 
-  function resolveWsUrlOrToast() {
-    var url = resolveWsUrl();
-    if (!url || url.indexOf('REPLACE_TUNNEL_HOST') >= 0) { toast('联机节点尚未配置，请先部署免费服务器', 'err'); return null; }
-    return url;
+  function publishSeek(sess) {
+    if (!sess.client || !sess.client.isOpen()) return;
+    sess.client.publish(lobbyTopic(sess.mode), {
+      t: 'seek', from: sess.id, name: sess.me.name, charId: sess.me.charId,
+      lineup: sess.me.lineup, equip: sess.me.equip, mode: sess.mode,
+      config: sess.mode === 'pve' ? sess.config : undefined, ts: Date.now()
+    });
   }
 
   function startMatching(sess) {
-    var url = resolveWsUrlOrToast(); if (!url) return;
-    sess.closed = false; sess.phase = 'connecting'; sess.id = null; sess.queuePos = 0; sess.online = null; sess.queueLen = 0;
-    sess.matchStart = Date.now();
-    showMatchWait(sess, '正在连接联机节点…');
+    sess.closed = false; sess.phase = 'connecting'; sess.matched = false;
+    sess.matchStart = Date.now(); sess.seen = {}; sess.lastJoin = {}; sess.guestGone = false; sess.settled = {};
+    sess.online = 1; sess.queueLen = 1; sess.queuePos = 1; sess.roomId = null; sess.roomTopic = null;
+    sess.guestId = null; sess.hostId = null; sess.guestInfo = null; sess.hostInfo = null;
+    var sel = ensureSelection();
+    sess.me = { from: sess.id, name: save.name, charId: sel.archetype, lineup: myLineupInfo(), equip: myEquipInfo() };
+    showMatchWait(sess, '正在连接公共免费联机中继…');
     stopMatchTimer(sess);
+    if (sess.seekTimer) { clearInterval(sess.seekTimer); sess.seekTimer = null; }
+    if (sess.startTimer) { clearTimeout(sess.startTimer); sess.startTimer = null; }
+    if (sess.client) { try { sess.client.close(); } catch (e) {} }
+    attachClient(sess);
     sess.timer = setInterval(function () { updateMatchTimer(sess); }, 250);
-    sess.client.connect(url).then(function () {
+    sess.client.connect(9000).then(function () {
       if (sess.closed) return;
-      var sel = ensureSelection(), eq = equippedItem();
-      sess.client.send({ t: 'hello', name: save.name, char: sel.archetype, equip: eq ? { tplId: eq.tplId } : null });
+      sess.phase = 'queued';
+      sess.client.subscribe(inboxTopic(sess.id));
+      sess.client.subscribe(lobbyTopic(sess.mode));
+      var st = $('mwStatus'); if (st) st.textContent = '正在寻找对手…';
+      updateServerStatusUI(true, liveOnline(sess));
+      publishSeek(sess);
+      sess.seekTimer = setInterval(function () {
+        if (sess.closed || sess.phase !== 'queued') return;
+        publishSeek(sess);
+      }, 900);
     }).catch(function (err) {
       if (sess.closed) return;
       sess.phase = 'error'; stopMatchTimer(sess);
-      showMatchError(sess, (err && err.message) || '连接服务器失败');
+      showMatchError(sess, (err && err.message) || '连接公共联机中继失败');
     });
   }
 
   function showMatchWait(sess, statusText) {
-    var modeName = sess.mode === 'pvp' ? '⚔ 随机匹配 PVP · 1v1' : '🌐 联机 PVE · 自定义双人讨伐';
+    var modeName = sess.mode === 'pvp' ? '⚔ 随机匹配 PVP · 1v1' : '🌐 随机匹配联机 PVE';
     openModal(
-      '<div class="modal-head"><div><h3>' + modeName + '</h3><p>随机匹配 · 先到先配 · 无需房间号</p></div><button class="modal-close" id="mwCloseBtn" type="button">✕</button></div>' +
+      '<div class="modal-head"><div><h3>' + modeName + '</h3><p>公共免费联机中继（EMQX）· 随机匹配 · 无需房间号</p></div><button class="modal-close" id="mwCloseBtn" type="button">✕</button></div>' +
       '<div class="match-wait">' +
         '<div class="spinner" id="mwSpinner"></div>' +
-        '<div class="mw-title" id="mwStatus">' + esc(statusText || '正在连接联机节点…') + '</div>' +
+        '<div class="mw-title" id="mwStatus">' + esc(statusText || '正在连接公共免费联机中继…') + '</div>' +
         '<div class="mw-sub">已等待 <b id="mwTimer">0</b> 秒 · 队列位置 <b id="mwPos">-</b></div>' +
         '<div class="match-stats">' +
           '<div class="ms-item">在线<b id="mwOnline">-</b></div>' +
@@ -640,21 +875,57 @@
     var sp = $('mwSpinner'); if (sp) sp.style.display = 'none';
     var st = $('mwStatus'); if (st) st.textContent = '连接失败';
     var err = $('mwError');
-    if (err) { err.classList.remove('hidden'); err.innerHTML = esc(msg || '无法连接联机服务器') + '<br>请检查网络后重试；单机 PVE 不受影响。'; }
+    if (err) { err.classList.remove('hidden'); err.innerHTML = esc(msg || '无法连接公共联机中继') + '<br>请检查网络后重试；单机 PVE 不受影响。'; }
     var actions = document.querySelector('#modalCard .modal-actions');
     if (actions) {
       actions.innerHTML = '<button class="btn btn-ghost" id="mwCancelBtn" type="button">返回主页</button><button class="btn btn-primary" id="mwRetryBtn" type="button">重试连接</button>';
       $('mwCancelBtn').addEventListener('click', function () { cancelMatch(sess); });
-      $('mwRetryBtn').addEventListener('click', function () { try { sess.client.close(); } catch (e) {} sess.phase = 'connecting'; startMatching(sess); });
+      $('mwRetryBtn').addEventListener('click', function () {
+        if (sess.client) { try { sess.client.close(); } catch (e) {} }
+        sess.closed = false; sess.phase = 'connecting';
+        var old = sess.id;
+        startMatchingRetry(sess);
+      });
     }
     var closeBtn = $('mwCloseBtn'); if (closeBtn) closeBtn.onclick = function () { cancelMatch(sess); };
   }
+  function startMatchingRetry(sess) {
+    // 重试时保留同一会话，客户端重新创建；大厅身份沿用 sess.id
+    sess.closed = false; sess.phase = 'connecting'; sess.matched = false;
+    sess.matchStart = Date.now(); sess.seen = {}; sess.lastJoin = {}; sess.online = 1; sess.queueLen = 1;
+    var sel = ensureSelection();
+    sess.me = { from: sess.id, name: save.name, charId: sel.archetype, lineup: myLineupInfo(), equip: myEquipInfo() };
+    showMatchWait(sess, '正在重新连接公共免费联机中继…');
+    stopMatchTimer(sess);
+    if (sess.seekTimer) { clearInterval(sess.seekTimer); sess.seekTimer = null; }
+    attachClient(sess);
+    sess.timer = setInterval(function () { updateMatchTimer(sess); }, 250);
+    sess.client.connect(9000).then(function () {
+      if (sess.closed) return;
+      sess.phase = 'queued';
+      sess.client.subscribe(inboxTopic(sess.id));
+      sess.client.subscribe(lobbyTopic(sess.mode));
+      var st = $('mwStatus'); if (st) st.textContent = '正在寻找对手…';
+      updateServerStatusUI(true, liveOnline(sess));
+      publishSeek(sess);
+      sess.seekTimer = setInterval(function () { if (!sess.closed && sess.phase === 'queued') publishSeek(sess); }, 900);
+    }).catch(function (err) {
+      if (sess.closed) return;
+      sess.phase = 'error'; stopMatchTimer(sess);
+      showMatchError(sess, (err && err.message) || '连接公共联机中继失败');
+    });
+  }
 
   function cancelMatch(sess) {
-    if (!sess) return;
-    sess.closed = true; stopMatchTimer(sess);
-    try { sess.client.close(); } catch (e) {}
-    if (netSession === sess) netSession = null;
+    if (!sess || sess.closed) return;
+    stopMatchTimer(sess);
+    if (sess.seekTimer) { clearInterval(sess.seekTimer); sess.seekTimer = null; }
+    if (sess.startTimer) { clearTimeout(sess.startTimer); sess.startTimer = null; }
+    if (sess.client && sess.client.isOpen()) {
+      if (sess.phase === 'queued') sess.client.publish(lobbyTopic(sess.mode), { t: 'cancel', from: sess.id, mode: sess.mode });
+      if (sess.roomTopic) sess.client.publish(sess.roomTopic, { t: 'leave', from: sess.id, reason: 'cancel' });
+    }
+    cleanupSession(sess);
     closeModal();
     renderHome();
   }
@@ -662,8 +933,8 @@
   function handleNetStatus(sess, status, info) {
     if (sess.closed) return;
     if (status === 'closed' || status === 'error') {
-      var msg = (info && info.message) || '与服务器的连接已断开';
-      if (sess.phase === 'connecting' || sess.phase === 'queued' || sess.phase === 'matched' || sess.phase === 'error') {
+      var msg = (info && info.message) || '与公共联机中继的连接已断开';
+      if (sess.phase === 'connecting' || sess.phase === 'queued' || sess.phase === 'matched') {
         sess.phase = 'error'; stopMatchTimer(sess);
         if (modalOpen() && $('mwStatus')) showMatchError(sess, msg);
       } else if (sess.phase === 'battle') {
@@ -672,107 +943,180 @@
     }
   }
 
-  function handleNetMessage(sess, m) {
+  function handleMqttMessage(sess, topic, m) {
     if (sess.closed || !m) return;
-    switch (m.t) {
-      case 'welcome':
-        sess.id = m.id; sess.phase = 'queued'; sess.online = m.online;
-        sess.client.send({ t: 'queue', mode: sess.mode, config: sess.mode === 'pve' ? sess.config : undefined });
-        var st = $('mwStatus'); if (st) st.textContent = '正在寻找对手…';
-        break;
-      case 'queued':
-        sess.queuePos = m.pos || 1; sess.queueLen = m.queue || 1;
-        var p = $('mwPos'); if (p) p.textContent = sess.queuePos;
-        var q = $('mwQueue'); if (q && sess.mode === m.mode) q.textContent = sess.queueLen;
-        break;
-      case 'presence':
-        sess.online = m.online;
-        sess.queueLen = m.queues ? m.queues[sess.mode] : sess.queueLen;
-        var on = $('mwOnline'); if (on) on.textContent = sess.online;
-        var qq = $('mwQueue'); if (qq) qq.textContent = sess.queueLen;
-        updateServerStatusUI(true, m.online);
-        break;
-      case 'matched':
-        sess.phase = 'matched'; sess.roomId = m.roomId; sess.you = m.you; sess.players = m.players || [];
-        sess.matchConfig = m.config || null;
-        stopMatchTimer(sess);
-        if (m.countdown) sess.countdownEnd = Date.now() + m.countdown;
-        showMatchFound(sess, m);
-        if (m.countdown) sess.countdownTimer = setInterval(function () { updateMatchTimer(sess); }, 120);
-        break;
-      case 'start':
-        sess.phase = 'battle';
-        stopMatchTimer(sess);
-        closeModal();
-        startOnlineBattle(sess);
-        break;
-      case 'state':
-        if (battle && battle.session === sess) onNetState(battle, m);
-        break;
-      case 'settled':
-        if (battle && battle.session === sess) onNetSettled(battle, m);
-        break;
-      case 'end':
-        if (battle && battle.session === sess) onNetEnd(battle, m);
-        break;
-      case 'teammateLeft':
-        if (battle && battle.session === sess) {
-          battleToast('队友 ' + (m.name || '') + ' 已离开，战斗继续', 'warn', 2000);
-          if (battle.renderer) battle.renderer._floater && battle.renderer._floater(450, 120, '队友已离开', '#ffd0d6', 18, -20);
+    if (m.from && m.from === sess.id) return;
+    if (m.to && m.to !== 'all' && m.to !== sess.id) return;
+    var now = Date.now();
+    if (topic === lobbyTopic(sess.mode)) {
+      if (m.t === 'seek') {
+        if (!m.from) return;
+        if (m.mode && m.mode !== sess.mode) return;
+        sess.seen[m.from] = { ts: now, msg: m };
+        if (sess.phase === 'queued' && !sess.matched && m.from < sess.id) {
+          // 对方 id 更小 → 对方当房主，我来发 join（节流 750ms）
+          if (!sess.lastJoin[m.from] || now - sess.lastJoin[m.from] > 750) {
+            sess.lastJoin[m.from] = now;
+            if (sess.client && sess.client.isOpen()) {
+              sess.client.publish(inboxTopic(m.from), {
+                t: 'join', from: sess.id, name: sess.me.name, charId: sess.me.charId,
+                lineup: sess.me.lineup, equip: sess.me.equip, mode: sess.mode
+              }, 1);
+            }
+          }
         }
-        break;
-      case 'matchCancelled':
-        if (sess.closed) return;
-        sess.closed = true; stopMatchTimer(sess);
-        try { sess.client.close(); } catch (e) {}
-        if (netSession === sess) netSession = null;
-        if (battle && battle.session === sess) { handleBattleDisconnect(sess, m.reason || '对局已取消'); break; }
-        closeModal();
-        toast(m.reason || '匹配已取消', 'err');
-        renderHome();
-        break;
-      case 'cancelled': break;
-      case 'error':
-        toast(m.msg || '服务器返回错误', 'err');
-        break;
-      default: break;
+      } else if (m.t === 'cancel') {
+        if (m.from) { delete sess.seen[m.from]; delete sess.lastJoin[m.from]; }
+      }
+      return;
+    }
+    if (topic === inboxTopic(sess.id)) {
+      if (m.t === 'join') {
+        if (sess.phase !== 'queued' || sess.matched) return;
+        if (m.mode !== sess.mode) return;
+        if (!m.from || m.from <= sess.id) return; // 只有 id 更大的一方作为访客加入
+        acceptJoin(sess, m);
+      } else if (m.t === 'accept') {
+        if (sess.phase !== 'queued' || sess.matched) return;
+        acceptReceived(sess, m);
+      } else if (m.t === 'leave' && sess.guestId && m.from === sess.guestId) {
+        handlePeerLeave(sess, m);
+      }
+      return;
+    }
+    if (sess.roomTopic && topic === sess.roomTopic) {
+      if (sess.isHost) {
+        if (sess.guestId && m.from === sess.guestId) {
+          sess.lastGuestSeen = now;
+          if (m.t === 'input') {
+            if (sess.phase === 'battle' && !sess.guestGone) sess.guestInput = m;
+          } else if (m.t === 'leave') {
+            handlePeerLeave(sess, m);
+          }
+        } else if (m.t === 'leave' && sess.phase === 'matched') {
+          cancelMatch(sess); toast('对方已取消匹配', 'warn');
+        }
+      } else {
+        if (m.t === 'start') {
+          if (sess.phase === 'matched') {
+            sess.matchConfig = sess.mode === 'pve' ? Core.sanitizePveConfig(Object.assign({ id: 'custom' }, m.config || sess.matchConfig || {})) : null;
+            startGuestBattle(sess);
+          }
+        } else if (m.t === 'state') {
+          if (battle && battle.session === sess) onNetState(battle, m);
+        } else if (m.t === 'settled') {
+          if (battle && battle.session === sess) onNetSettled(battle, m);
+        } else if (m.t === 'end') {
+          if (battle && battle.session === sess) onNetEnd(battle, m);
+        } else if (m.t === 'ping') {
+          if (battle && battle.session === sess) battle.lastStateRecv = Math.max(battle.lastStateRecv || 0, performance.now());
+        } else if (m.t === 'leave' || m.t === 'roomEnd') {
+          if (sess.phase === 'matched') { cancelMatch(sess); toast('房主已取消匹配', 'warn'); }
+        }
+      }
     }
   }
 
-  function showMatchFound(sess, m) {
-    var isPvp = m.mode === 'pvp';
-    var me = (m.players || []).find(function (p) { return p.id === m.you; }) || (m.players || [])[0] || {};
-    var other = (m.players || []).find(function (p) { return p.id !== m.you; }) || (m.players || [])[1] || {};
-    var cfg = m.config || sess.config || {};
+  function acceptJoin(sess, m) {
+    var now = Date.now();
+    var roomId = 'r' + sess.id.slice(-6) + Math.floor(Math.random() * 46656).toString(36);
+    sess.matched = true; sess.isHost = true; sess.guestId = m.from;
+    sess.guestInfo = {
+      from: m.from, name: String(m.name || '玩家').slice(0, 12),
+      charId: Core.CHARACTERS[m.charId] ? m.charId : 'archer',
+      lineup: normalizeLineupInfo(m.lineup, m.charId), equip: m.equip || null
+    };
+    sess.guestInfo.lineup = [{ charId: sess.guestInfo.charId, name: sess.guestInfo.name }].concat(
+      sess.guestInfo.lineup.filter(function (x) { return x.charId !== sess.guestInfo.charId; })
+    ).slice(0, 5);
+    sess.roomId = roomId; sess.roomTopic = roomTopic(roomId);
+    sess.matchConfig = sess.mode === 'pve' ? Core.sanitizePveConfig(Object.assign({ id: 'custom' }, sess.config || {})) : null;
+    sess.phase = 'matched'; sess.guestGone = false; sess.lastGuestSeen = now;
+    if (sess.seekTimer) { clearInterval(sess.seekTimer); sess.seekTimer = null; }
+    sess.client.subscribe(sess.roomTopic);
+    var countdown = 2800;
+    sess.countdownEnd = now + countdown;
+    sess.client.publish(inboxTopic(m.from), {
+      t: 'accept', from: sess.id, roomId: roomId, mode: sess.mode,
+      host: sess.me, guest: sess.guestInfo, config: sess.matchConfig, countdown: countdown, ts: now
+    }, 1);
+    stopMatchTimer(sess);
+    sess.timer = setInterval(function () { updateMatchTimer(sess); }, 200);
+    showMatchFound(sess, { me: sess.me, other: sess.guestInfo, countdown: countdown });
+    sess.startTimer = setTimeout(function () {
+      if (sess.closed || !sess.matched || sess.phase !== 'matched') return;
+      startHostBattle(sess);
+    }, countdown);
+  }
+
+  function acceptReceived(sess, m) {
+    if (!m.host || !m.host.from) return;
+    sess.matched = true; sess.isHost = false; sess.hostId = m.host.from;
+    sess.hostInfo = {
+      from: m.host.from, name: String(m.host.name || '房主').slice(0, 12),
+      charId: Core.CHARACTERS[m.host.charId] ? m.host.charId : 'archer',
+      lineup: normalizeLineupInfo(m.host.lineup, m.host.charId), equip: m.host.equip || null
+    };
+    sess.roomId = m.roomId; sess.roomTopic = roomTopic(m.roomId);
+    sess.matchConfig = sess.mode === 'pve' ? Core.sanitizePveConfig(Object.assign({ id: 'custom' }, m.config || sess.config || {})) : null;
+    sess.phase = 'matched';
+    if (sess.seekTimer) { clearInterval(sess.seekTimer); sess.seekTimer = null; }
+    sess.client.subscribe(sess.roomTopic);
+    var countdown = Math.max(800, Math.min(4000, Number(m.countdown) || 2800));
+    sess.countdownEnd = Date.now() + countdown;
+    stopMatchTimer(sess);
+    sess.timer = setInterval(function () { updateMatchTimer(sess); }, 200);
+    showMatchFound(sess, { me: sess.me, other: sess.hostInfo, countdown: countdown });
+  }
+
+  function lineupNames(info) {
+    var ls = (info && info.lineup && info.lineup.length) ? info.lineup : [{ charId: (info && info.charId) || 'archer' }];
+    return ls.map(function (x) { return charName(x.charId); }).join(' / ');
+  }
+
+  function showMatchFound(sess, o) {
+    var isPvp = sess.mode === 'pvp';
+    var me = o.me || {}, other = o.other || {};
+    var cfg = sess.matchConfig || sess.config || {};
     var cfgSum = '';
     if (!isPvp) {
       var bosses = cfg.bossEvery ? Math.floor(cfg.waves / 5) : 0;
       cfgSum = '<div class="cfg-summary"><b>' + esc(cfg.label || '自定义') + '</b>：' + cfg.waves + ' 波 × ' + cfg.perWave + ' 小兵 = <b>' + (cfg.waves * cfg.perWave) + ' 小兵</b>' +
         (bosses ? ' + <b>' + bosses + ' 个 BOSS</b>' : ' · 无 BOSS') + ' · 难度 ×' + ((cfg.hpMul || 1)) + ' · <b>联机奖励 ×0.2</b></div>';
     }
+    var meSub = charName(me.charId) + (isPvp ? '' : ' · 阵容 ' + ((me.lineup && me.lineup.length) || 1) + ' 人：' + lineupNames(me));
+    var otherSub = charName(other.charId) + (isPvp ? '' : ' · 阵容 ' + ((other.lineup && other.lineup.length) || 1) + ' 人：' + lineupNames(other));
     var html =
-      '<div class="modal-head"><div><h3>' + (isPvp ? '⚔ 匹配成功 · 1v1 对决' : '🤝 匹配成功 · 双人讨伐') + '</h3><p>' + (isPvp ? '先拿 3 杀获胜 · 倒计时后自动开战' : '与队友并肩作战 · 倒计时后自动开战') + '</p></div></div>' +
+      '<div class="modal-head"><div><h3>' + (isPvp ? '⚔ 匹配成功 · 1v1 对决' : '🤝 匹配成功 · 双人讨伐') + '</h3><p>' + (isPvp ? '先拿 3 杀获胜 · 倒计时后自动开战' : '房主浏览器权威计算 · 倒计时后自动开战') + '</p></div></div>' +
       '<div class="vs-box">' +
-        '<div class="vs-side you"><canvas class="vs-canvas" data-char="' + esc(me.charId || 'archer') + '"></canvas><b>你 · ' + esc(me.name || save.name) + '</b><span>' + esc((Core.CHARACTERS[me.charId] || {}).name || '') + '</span></div>' +
+        '<div class="vs-side you"><canvas class="vs-canvas" data-char="' + esc(me.charId || 'archer') + '"></canvas><b>你 · ' + esc(me.name || save.name) + '</b><span>' + esc(meSub) + '</span></div>' +
         '<div class="vs-mid">' + (isPvp ? 'VS' : '＋') + '</div>' +
-        '<div class="vs-side ' + (isPvp ? 'opp' : '') + '"><canvas class="vs-canvas" data-char="' + esc(other.charId || 'archer') + '"></canvas><b>' + (isPvp ? '对手 · ' : '队友 · ') + esc(other.name || '玩家') + '</b><span>' + esc((Core.CHARACTERS[other.charId] || {}).name || '') + '</span></div>' +
+        '<div class="vs-side ' + (isPvp ? 'opp' : '') + '"><canvas class="vs-canvas" data-char="' + esc(other.charId || 'archer') + '"></canvas><b>' + (isPvp ? '对手 · ' : '队友 · ') + esc(other.name || '玩家') + '</b><span>' + esc(otherSub) + '</span></div>' +
       '</div>' + cfgSum +
       '<div class="countdown-big" id="countdownBig">3</div>' +
-      '<p class="tiny-note" style="text-align:center">准备阶段 · 倒计时结束后直接进入战斗</p>' +
+      '<p class="tiny-note" style="text-align:center">公共免费中继已连通 · 倒计时结束后直接进入战斗</p>' +
       '<div class="modal-actions"><button class="btn btn-ghost" id="mwCancelBtn" type="button">取消并退出</button></div>';
     openModal(html, { backdrop: false, onEscape: function () { cancelMatch(sess); } });
     $('mwCancelBtn').addEventListener('click', function () { cancelMatch(sess); });
     document.querySelectorAll('.vs-canvas').forEach(function (cv) { try { R.drawPortrait(cv, cv.getAttribute('data-char')); } catch (e) {} });
   }
 
-  /* ---------------- 联机战斗 ---------------- */
+  function startSessionPing(sess) {
+    if (sess.pingTimer) clearInterval(sess.pingTimer);
+    sess.pingTimer = setInterval(function () {
+      if (sess.closed || !sess.client || !sess.client.isOpen() || !sess.roomTopic) return;
+      sess.client.publish(sess.roomTopic, { t: 'ping', from: sess.id, ts: Date.now() });
+    }, 2000);
+  }
+
+  /* ---------------- 联机战斗视图插值 ---------------- */
   function emptyView(mode) {
-    return { mode: mode, status: 'running', wave: 1, waves: 5, phase: 'waves', waveDelay: 0, minionKills: 0, bossKills: 0, totalMinions: 10, bossEvery: 0,
+    return { mode: mode, status: 'running', wave: 1, waves: 5, infinite: false, phase: 'waves', waveDelay: 0, minionKills: 0, bossKills: 0, totalMinions: 10, bossEvery: 0,
       pvp: { target: 3, timeLeft: 110, kills: {} }, players: [], enemies: [], projectiles: [], hazards: [] };
   }
   function cloneState(s) {
     return {
-      mode: s.mode, status: s.status, wave: s.wave, waves: s.waves, phase: s.phase, waveDelay: s.waveDelay,
+      mode: s.mode, status: s.status, wave: s.wave, waves: s.waves, infinite: !!s.infinite, phase: s.phase, waveDelay: s.waveDelay,
       minionKills: s.minionKills, bossKills: s.bossKills, totalMinions: s.totalMinions, bossEvery: s.bossEvery,
       pvp: { target: s.pvp.target, timeLeft: s.pvp.timeLeft, kills: Object.assign({}, s.pvp.kills) },
       players: (s.players || []).map(function (p) { return Object.assign({}, p); }),
@@ -792,15 +1136,16 @@
       else { v.x += dx * k; v.y += dy * k; }
       v.hp = t.hp; v.maxHp = t.maxHp; v.alive = t.alive; v.left = t.left; v.facing = t.facing; v.r = t.r;
       v.team = t.team; v.name = t.name; v.charId = t.charId; v.kind = t.kind; v.variant = t.variant;
-      v.atkTimer = t.atkTimer; v.skillTimer = t.skillTimer; v.skillCd = t.skillCd; v.stunTimer = t.stunTimer;
-      v.slowTimer = t.slowTimer; v.dashTimer = t.dashTimer; v.respawnTimer = t.respawnTimer; v.hitFlash = t.hitFlash;
+      v.atkTimer = t.atkTimer; v.skillTimer = t.skillTimer; v.skillCd = t.skillCd; v.skill2Timer = t.skill2Timer; v.skill2Cd = t.skill2Cd; v.barrage = t.barrage || 0;
+      v.owner = t.owner; v.companion = t.companion;
+      v.stunTimer = t.stunTimer; v.slowTimer = t.slowTimer; v.dashTimer = t.dashTimer; v.respawnTimer = t.respawnTimer; v.hitFlash = t.hitFlash;
       v.kills = t.kills; v.deaths = t.deaths; v.spawnT = t.spawnT; v.slamWindup = t.slamWindup;
       out.push(v);
     }
     return out;
   }
   function lerpView(view, target, k, age) {
-    ['status', 'wave', 'waves', 'phase', 'waveDelay', 'minionKills', 'bossKills', 'totalMinions', 'bossEvery'].forEach(function (f) { if (target[f] !== undefined) view[f] = target[f]; });
+    ['status', 'wave', 'waves', 'infinite', 'phase', 'waveDelay', 'minionKills', 'bossKills', 'totalMinions', 'bossEvery'].forEach(function (f) { if (target[f] !== undefined) view[f] = target[f]; });
     view.pvp = { target: target.pvp.target, timeLeft: target.pvp.timeLeft, kills: Object.assign({}, target.pvp.kills) };
     view.players = lerpEntities(view.players, target.players || [], k);
     view.enemies = lerpEntities(view.enemies, target.enemies || [], k);
@@ -811,22 +1156,222 @@
     view.hazards = (target.hazards || []).map(function (h) { return Object.assign({}, h); });
   }
 
-  function startOnlineBattle(sess) {
-    var myInfo = (sess.players || []).find(function (p) { return p.id === sess.you; }) || {};
+  function buildHostPlayers(sess) {
+    var host = sess.me, guest = sess.guestInfo;
+    var players = [];
+    if (sess.mode === 'pvp') {
+      players.push({ id: sess.id, name: host.name, charId: host.charId, bonuses: bonusesForInfo(host), owner: sess.id });
+      players.push({ id: guest.from, name: guest.name, charId: guest.charId, bonuses: bonusesForInfo(guest), owner: guest.from });
+      return players;
+    }
+    var hl = normalizeLineupInfo(host.lineup, host.charId);
+    var gl = normalizeLineupInfo(guest.lineup, guest.charId);
+    hl.forEach(function (m, i) {
+      players.push({ id: 'h' + i, name: i === 0 ? host.name : m.name, charId: m.charId, bonuses: bonusesForInfo(host), owner: sess.id, companion: i > 0, ai: i > 0 });
+    });
+    gl.forEach(function (m, i) {
+      players.push({ id: 'g' + i, name: i === 0 ? guest.name : m.name, charId: m.charId, bonuses: bonusesForInfo(guest), owner: guest.from, companion: i > 0, ai: i > 0 });
+    });
+    return players;
+  }
+
+  function startHostBattle(sess) {
+    if (sess.closed || sess.phase !== 'matched') return;
+    sess.phase = 'battle';
+    stopMatchTimer(sess);
+    closeModal();
+    var players = buildHostPlayers(sess);
+    var sim = new Core.FrostSim({ mode: sess.mode, seed: Core.makeSeed(), config: sess.mode === 'pve' ? sess.matchConfig : undefined, players: players });
+    var myId = sess.mode === 'pvp' ? sess.id : 'h0';
     var b = {
-      type: 'net', session: sess, mode: sess.mode, config: sess.matchConfig || sess.config,
-      myId: sess.you, myCharId: myInfo.charId || 'archer', roomId: sess.roomId,
-      playersInfo: sess.players || [],
-      view: emptyView(sess.mode), target: null, viewReady: false, lastStateRecv: 0,
+      type: 'host', session: sess, mode: sess.mode, config: sess.mode === 'pve' ? sess.matchConfig : null, sim: sim,
+      myId: myId, controlledId: myId, myCharId: (sim.getPlayer(myId) || {}).charId || sess.me.charId, ownerId: sess.id,
+      latest: sim.snapshot(false), acc: 0, pendingEvs: [], lastBroadcast: 0,
+      finished: false, paused: false, settled: false, exiting: false, _endSent: false, _pvpResultShown: false
+    };
+    sess.lastGuestSeen = Date.now();
+    sess.guestInput = null; sess.guestGone = false; sess.settled = {};
+    openBattleScreen(b);
+    sess.client.publish(sess.roomTopic, { t: 'start', from: sess.id, roomId: sess.roomId, mode: sess.mode, config: b.config, ts: Date.now() }, 1);
+    startSessionPing(sess);
+    if (sess.mode === 'pvp') battleToast('先拿 3 杀获胜！', '', 1600);
+    else battleToast('联机 PVE 奖励 ×0.2 · 阵容 ' + players.length + ' 人讨伐开始', 'warn', 2000);
+  }
+
+  function startGuestBattle(sess) {
+    if (sess.closed || sess.phase === 'battle') return;
+    sess.phase = 'battle';
+    stopMatchTimer(sess);
+    closeModal();
+    var myId = sess.mode === 'pvp' ? sess.id : 'g0';
+    var b = {
+      type: 'guest', session: sess, mode: sess.mode, config: sess.matchConfig || sess.config, myId: myId, controlledId: myId, myCharId: sess.me.charId, ownerId: sess.id,
+      view: emptyView(sess.mode), target: null, viewReady: false, lastStateRecv: performance.now(),
       settled: false, finished: false, paused: false, exiting: false,
-      lastSendAt: 0, lastMx: 9, lastMy: 9
+      lastSendAt: 0, lastMx: 9, lastMy: 9, _pvpResultShown: false
     };
     openBattleScreen(b);
+    startSessionPing(sess);
     if (sess.mode === 'pvp') battleToast('先拿 3 杀获胜！', '', 1600);
-    else battleToast('联机 PVE 奖励 ×0.2 · 双人讨伐开始', 'warn', 2000);
+    else battleToast('联机 PVE 奖励 ×0.2 · 等待房主同步…', 'warn', 1600);
+  }
+
+  function flushHostState(b) {
+    var sess = b.session;
+    if (!sess || !sess.client || !sess.client.isOpen() || !sess.roomTopic) return;
+    b.lastBroadcast = performance.now();
+    var evs = b.pendingEvs || []; b.pendingEvs = [];
+    b.latest = b.latest || b.sim.snapshot(false);
+    sess.client.publish(sess.roomTopic, { t: 'state', from: sess.id, s: b.latest, ev: evs, ts: Date.now() });
+  }
+
+  function hostSettleGroup(b, ownerId, reason) {
+    var sess = b.session;
+    if (!sess.settled) sess.settled = {};
+    if (sess.settled[ownerId]) return null;
+    sess.settled[ownerId] = true;
+    var ids = [];
+    b.sim.players.forEach(function (p) { if ((p.owner || p.id) === ownerId) ids.push(p.id); });
+    var reward = b.sim.settlePve(ids, 0.2);
+    var summary = { wave: b.sim.wave, totalMinions: reward.totalMinions, infinite: !!reward.infinite };
+    var msg = { t: 'settled', from: sess.id, to: ownerId, reason: reason, reward: reward, config: b.config, summary: summary, ts: Date.now() };
+    if (ownerId === sess.id) {
+      if (!b.settled) {
+        b.settled = true; b.finished = true; b.paused = true;
+        var newItems = applyRewardToSave(reward, reason);
+        SFX(reason === 'victory' ? 'win' : 'lose');
+        showSettlementModal({
+          reason: reason, reward: reward, config: b.config, online: true, newItems: newItems, summary: summary,
+          simWave: b.sim.wave, simWaves: b.config && b.config.infinite ? '∞' : (b.config && b.config.waves)
+        });
+      }
+    } else if (sess.client && sess.client.isOpen() && sess.roomTopic) {
+      if (!sess.settleMsgs) sess.settleMsgs = {};
+      sess.settleMsgs[ownerId] = msg;
+      sess.client.publish(sess.roomTopic, msg, 1);
+    }
+    return msg;
+  }
+
+  function hostCheckOutcome(b) {
+    var sess = b.session;
+    if (!sess || sess.closed || b.finished || b.settled) return;
+    if (sess.mode === 'pvp') {
+      if (b._endSent || b.sim.status !== 'ended') return;
+      b._endSent = true;
+      var winnerId = b.sim.winnerId;
+      var players = b.sim.players.map(function (p) {
+        return { id: p.id, name: p.name, kills: p.kills, deaths: p.deaths, damageDealt: Math.round(p.damageDealt || 0) };
+      });
+      var msg = {
+        t: 'end', from: sess.id, to: sess.guestId, you: sess.guestId, win: winnerId === sess.guestId, winnerId: winnerId,
+        reason: b.sim.endReason || 'end', duration: Math.round(b.sim.t), players: players, ts: Date.now()
+      };
+      flushHostState(b);
+      sess.endMsg = msg;
+      if (sess.client && sess.client.isOpen()) sess.client.publish(sess.roomTopic, msg, 1);
+      applyPvpResult(b, { you: sess.id, win: winnerId === sess.id, winnerId: winnerId, reason: b.sim.endReason || 'end', duration: msg.duration, players: players });
+      return;
+    }
+    var groups = {};
+    b.sim.players.forEach(function (p) { var own = p.owner || p.id; (groups[own] = groups[own] || []).push(p); });
+    function dead(own) {
+      var g = groups[own] || [];
+      return g.length > 0 && g.every(function (p) { return !p.alive || p.left; });
+    }
+    if (b.sim.status === 'ended') {
+      var reason = b.sim.endReason === 'victory' ? 'victory' : (b.sim.endReason === 'defeat' ? 'defeat' : 'end');
+      flushHostState(b);
+      hostSettleGroup(b, sess.id, reason);
+      if (sess.guestId && !sess.settled[sess.guestId]) hostSettleGroup(b, sess.guestId, reason);
+      b.finished = true;
+      return;
+    }
+    if (sess.guestId && !sess.guestGone && dead(sess.guestId)) {
+      hostSettleGroup(b, sess.guestId, 'dead');
+      groups[sess.guestId].forEach(function (p) { if (!p.left) b.sim.removePlayer(p.id, 'dead'); });
+      sess.guestGone = true;
+      b.pendingEvs = (b.pendingEvs || []).concat(b.sim.drainEvents());
+      flushHostState(b);
+    }
+    if (dead(sess.id)) {
+      hostSettleGroup(b, sess.id, 'defeat');
+      if (sess.guestId && !sess.settled[sess.guestId]) hostSettleGroup(b, sess.guestId, 'end');
+      b.finished = true;
+    }
+  }
+
+  function hostStep(b, dt) {
+    var sess = b.session;
+    b.acc = (b.acc || 0) + dt;
+    var mv = readMove();
+    var useSkill = !!b.input.skillQueued, useSkill2 = !!b.input.skill2Queued;
+    var steps = 0, STEP = 1 / 30;
+    while (b.acc >= STEP && steps < 3) {
+      var snap = b.sim.snapshot(false);
+      var ctrl = syncControlled(b, snap.players);
+      if (ctrl) b.sim.setInput(ctrl.id, { mx: mv.mx, my: mv.my, skill: useSkill && steps === 0, skill2: useSkill2 && steps === 0 });
+      if (steps === 0) { if (useSkill) b.input.skillQueued = false; if (useSkill2) b.input.skill2Queued = false; }
+      if (sess.guestInput) {
+        var gi = sess.guestInput; sess.guestInput = null;
+        var gp = b.sim.getPlayer(gi.pid);
+        if (gp && (gp.owner || gp.id) === sess.guestId && !sess.guestGone) {
+          b.sim.setInput(gi.pid, { mx: gi.mx, my: gi.my, skill: !!gi.skill, skill2: !!gi.skill2 });
+        }
+      }
+      b.sim.update(STEP);
+      b.acc -= STEP; steps++;
+      var evs = b.sim.drainEvents();
+      if (evs.length) { b.pendingEvs = (b.pendingEvs || []).concat(evs); handleBattleEvents(b, evs); }
+      if (b.sim.status !== 'running') break;
+    }
+    if (steps >= 3) b.acc = 0;
+    b.latest = b.sim.snapshot(false);
+    var now = performance.now();
+    if (!b.lastBroadcast || now - b.lastBroadcast >= 66) flushHostState(b);
+    if (sess.guestId && !sess.guestGone && sess.lastGuestSeen && Date.now() - sess.lastGuestSeen > 12000) {
+      handlePeerLeave(sess, { t: 'leave', from: sess.guestId, reason: 'timeout' });
+    }
+    hostCheckOutcome(b);
+  }
+
+  function hostResendCritical(sess) {
+    if (!sess || !sess.guestId || !sess.client || !sess.client.isOpen() || !sess.roomTopic) return;
+    if (sess.mode === 'pvp') {
+      if (sess.endMsg) sess.client.publish(sess.roomTopic, sess.endMsg, 1);
+      return;
+    }
+    var msg = sess.settleMsgs && sess.settleMsgs[sess.guestId];
+    if (msg) sess.client.publish(sess.roomTopic, msg, 1);
+  }
+
+  function handlePeerLeave(sess, m) {
+    if (sess.phase === 'matched' && !sess.isHost) { cancelMatch(sess); toast('房主已离开', 'warn'); return; }
+    if (sess.phase === 'matched' && sess.isHost) { cancelMatch(sess); toast('对方已取消匹配', 'warn'); return; }
+    if (sess.phase !== 'battle') return;
+    if (sess.guestGone) { hostResendCritical(sess); return; }
+    sess.guestGone = true;
+    var b = battle && battle.session === sess ? battle : null;
+    if (!b || b.finished || b.settled) {
+      // 房主已结算/已出结果但访客仍在等待：重发缓存的结算结果（可能上一条 QoS0 丢了）
+      hostResendCritical(sess);
+      if (!b || b.finished || b.settled) return;
+    }
+    if (sess.mode === 'pvp') {
+      var gp = b.sim.players.find(function (p) { return (p.owner || p.id) === sess.guestId; });
+      if (gp && !gp.left) b.sim.removePlayer(gp.id, 'exit');
+      hostCheckOutcome(b);
+    } else {
+      hostSettleGroup(b, sess.guestId, 'exit');
+      var gids = b.sim.players.filter(function (p) { return (p.owner || p.id) === sess.guestId && !p.left; }).map(function (p) { return p.id; });
+      gids.forEach(function (id) { b.sim.removePlayer(id, 'left'); });
+      b.pendingEvs = (b.pendingEvs || []).concat(b.sim.drainEvents());
+      if (!b.finished) { b.latest = b.sim.snapshot(false); flushHostState(b); }
+    }
   }
 
   function onNetState(b, m) {
+    if (!m || !m.s) return;
     b.target = m.s; b.lastStateRecv = performance.now();
     if (!b.viewReady) { b.view = cloneState(m.s); b.viewReady = true; }
     var evs = m.ev || [];
@@ -834,21 +1379,29 @@
   }
 
   function onNetSettled(b, m) {
-    if (b.settled) return;
+    if (!b || b.settled) return;
     b.settled = true; b.finished = true; b.paused = true;
     var reward = m.reward || { gold: 0, equips: [], materials: [], minionKills: 0, bossKills: 0 };
-    var newItems = applyRewardToSave(reward, m.reason === 'victory' ? 'victory' : 'defeat');
-    // 修正：非通关不增加 pveWins（applyRewardToSave 只在 reason==='victory' 时 +1；这里传入已处理）
-    SFX(m.reason === 'victory' ? 'win' : 'lose');
-    showSettlementModal({ reason: m.reason, reward: reward, config: b.config, online: true, newItems: newItems, summary: m.summary });
+    var reason = m.reason || 'end';
+    if (m.config) b.config = m.config;
+    var newItems = applyRewardToSave(reward, reason);
+    SFX(reason === 'victory' ? 'win' : 'lose');
+    showSettlementModal({
+      reason: reason, reward: reward, config: b.config, online: true, newItems: newItems, summary: m.summary,
+      simWave: (m.summary && m.summary.wave) || 0, simWaves: b.config && b.config.infinite ? '∞' : (b.config && b.config.waves)
+    });
   }
 
-  function onNetEnd(b, m) {
-    if (b.finished) return;
-    b.finished = true; b.paused = true;
+  function applyPvpResult(b, m) {
+    if (!b || b._pvpResultShown) return;
+    b._pvpResultShown = true; b.finished = true; b.paused = true;
     if (m.win) { save.stats.pvpWins = (save.stats.pvpWins || 0) + 1; saveNow(); }
     SFX(m.win ? 'win' : 'lose');
     showPvpResultModal(b, m);
+  }
+  function onNetEnd(b, m) {
+    if (!b || b.finished) return;
+    applyPvpResult(b, m);
   }
 
   function handleBattleDisconnect(sess, msg) {
@@ -857,8 +1410,8 @@
     b.finished = true; b.paused = true;
     SFX('lose');
     var html =
-      '<div class="modal-head"><div><h3>📡 连接已断开</h3><p>' + esc(msg || '与联机服务器的连接中断') + '</p></div></div>' +
-      '<div class="conn-error">联机对局由服务器权威结算，断线后本局无法结算奖励。你可以返回主页重新匹配，或玩单机 PVE。</div>' +
+      '<div class="modal-head"><div><h3>📡 连接已断开</h3><p>' + esc(msg || '与公共联机中继的连接中断') + '</p></div></div>' +
+      '<div class="conn-error">联机对局由房主浏览器权威结算，断线后本局无法结算奖励。你可以返回主页重新匹配，或玩单机 PVE。</div>' +
       '<div class="modal-actions"><button class="btn btn-primary btn-xl" id="discOkBtn" type="button">返回主页</button></div>';
     openModal(html, { backdrop: false, onEscape: function () {} });
     $('discOkBtn').addEventListener('click', function () { closeModal(); finishBattleToHome(); });
@@ -873,7 +1426,8 @@
 
     if (!b.paused && !b.finished && !modalOpen()) {
       if (b.type === 'single') singleStep(b, dt);
-      else netStep(b, dt);
+      else if (b.type === 'host') hostStep(b, dt);
+      else guestStep(b, dt);
     } else {
       b.acc = 0;
     }
@@ -884,11 +1438,11 @@
         if (!b.pendingSettleAt) b.pendingSettleAt = performance.now() + 650;
         if (performance.now() >= b.pendingSettleAt) settleSingle(b, b.sim.endReason || 'defeat');
       }
+    } else if (b.type === 'host') {
+      if (!b.latest) b.latest = b.sim.snapshot(false);
     } else {
       var st = b.target || b.view;
-      var hudState = st;
-      updateBattleHud(b, hudState);
-      // 网络视图插值
+      updateBattleHud(b, st);
       if (b.target) {
         var k = 1 - Math.exp(-13 * dt);
         var age = (performance.now() - b.lastStateRecv) / 1000;
@@ -899,7 +1453,6 @@
       b.raf = requestAnimationFrame(battleFrame);
       return;
     }
-    // 单机
     updateBattleHud(b, b.latest);
     b.renderer.draw(b.latest, dt, { myId: b.myId, mode: b.mode });
     b.raf = requestAnimationFrame(battleFrame);
@@ -908,12 +1461,14 @@
   function singleStep(b, dt) {
     b.acc = (b.acc || 0) + dt;
     var mv = readMove();
-    var useSkill = !!b.input.skillQueued;
-    var steps = 0;
-    var STEP = 1 / 60;
+    var useSkill = !!b.input.skillQueued, useSkill2 = !!b.input.skill2Queued;
+    var steps = 0, STEP = 1 / 60;
     while (b.acc >= STEP && steps < 4) {
-      b.sim.setInput('local', { mx: mv.mx, my: mv.my, skill: useSkill && steps === 0 });
+      var ctrl = syncControlled(b, b.latest ? b.latest.players : b.sim.snapshot(false).players);
+      var pid = ctrl ? ctrl.id : b.controlledId;
+      b.sim.setInput(pid, { mx: mv.mx, my: mv.my, skill: useSkill && steps === 0, skill2: useSkill2 && steps === 0 });
       if (useSkill) b.input.skillQueued = false;
+      if (useSkill2) b.input.skill2Queued = false;
       b.sim.update(STEP);
       b.acc -= STEP; steps++;
       if (b.sim.status !== 'running') break;
@@ -923,16 +1478,26 @@
     if (evs.length) handleBattleEvents(b, evs);
   }
 
-  function netStep(b, dt) {
+  function guestStep(b, dt) {
+    if (b.exiting) return;
+    var sess = b.session;
     var mv = readMove();
-    var skill = !!b.input.skillQueued;
-    b.input.skillQueued = false;
+    var skill = !!b.input.skillQueued, skill2 = !!b.input.skill2Queued;
+    var stPlayers = (b.target && b.target.players) || [];
+    if (stPlayers.length) syncControlled(b, stPlayers);
     var now = performance.now();
     var changed = Math.abs(mv.mx - b.lastMx) > 0.02 || Math.abs(mv.my - b.lastMy) > 0.02;
-    if (now - b.lastSendAt > 45 || changed || skill) {
+    if (now - b.lastSendAt > 45 || changed || skill || skill2) {
       b.lastSendAt = now; b.lastMx = mv.mx; b.lastMy = mv.my;
-      b.session.client.send({ t: 'input', mx: +mv.mx.toFixed(3), my: +mv.my.toFixed(3), skill: skill });
+      if (sess.client && sess.client.isOpen() && sess.roomTopic) {
+        sess.client.publish(sess.roomTopic, {
+          t: 'input', from: sess.id, pid: b.controlledId, mx: +mv.mx.toFixed(3), my: +mv.my.toFixed(3), skill: skill, skill2: skill2
+        });
+      }
+      if (skill) b.input.skillQueued = false;
+      if (skill2) b.input.skill2Queued = false;
     }
+    if (b.lastStateRecv && now - b.lastStateRecv > 9000 && !b.finished) handleBattleDisconnect(sess, '房主连接已超时');
   }
 
   function autoPauseCheck(b) {
@@ -946,14 +1511,32 @@
     }
   }
 
+  function updateSkillBtn(btn, nameEl, cdEl, name, me, scd, timer) {
+    if (!btn || !nameEl || !cdEl) return;
+    if (nameEl.textContent !== name) nameEl.textContent = name;
+    var ratio = 0, text = '就绪';
+    if (me && me.alive) {
+      ratio = clamp((timer || 0) / (scd || 1), 0, 1);
+      text = (timer || 0) > 0.05 ? Math.ceil(timer) + 's' : '就绪';
+    } else { text = '—'; }
+    btn.style.setProperty('--cd', ratio.toFixed(3));
+    btn.classList.toggle('cooling', ratio > 0.02);
+    btn.classList.toggle('ready', ratio <= 0.02 && !!(me && me.alive));
+    if (cdEl.textContent !== text) cdEl.textContent = text;
+  }
+
   function updateBattleHud(b, st) {
     if (!st || !b.dom) return;
     var me = (st.players || []).find(function (p) { return p.id === b.myId; });
     var isPvp = st.mode === 'pvp';
+    var online = b.type === 'host' || b.type === 'guest' || b.type === 'net';
     // 副标题
     var sub = '';
     if (isPvp) {
       sub = '先拿 ' + (st.pvp ? st.pvp.target : 3) + ' 杀获胜 · 剩余 ' + Math.ceil(st.pvp ? st.pvp.timeLeft : 0) + ' 秒';
+    } else if (st.infinite) {
+      if (st.phase === 'boss') sub = '👑 BOSS 战 · 第 ' + st.wave + ' 波（无尽）';
+      else sub = '无尽 · 第 ' + (st.wave || 1) + ' 波 · 小兵 ' + (st.minionKills || 0) + (st.waveDelay > 0 ? ' · 下一波准备中' : '');
     } else {
       var waves = st.waves || (b.config ? b.config.waves : 5);
       var total = st.totalMinions || 0;
@@ -966,9 +1549,9 @@
     var scoreText = '';
     if (isPvp) {
       var meKills = me ? (me.kills || 0) : 0;
-      var opp = (st.players || []).find(function (p) { return p.id !== b.myId; });
+      var opp = (st.players || []).find(function (p) { return (p.owner || p.id) !== b.ownerId && p.id !== b.myId; });
       scoreText = '你 ' + meKills + ' : ' + (opp ? (opp.kills || 0) : 0) + ' 对手';
-    } else if (b.type === 'net') {
+    } else if (online) {
       scoreText = '金币 +' + Math.floor((st.minionKills || 0) * 0.2) + '（×0.2）';
     } else {
       scoreText = '金币 +' + (st.minionKills || 0);
@@ -987,26 +1570,25 @@
 
     // 队伍条
     var teamHtml = (st.players || []).map(function (p) {
-      var cls = p.id === b.myId ? 'me' : (isPvp ? 'opp' : '');
+      var sameTeam = (p.owner || p.id) === b.ownerId;
+      var cls = p.id === b.myId ? 'me' : (isPvp ? 'opp' : (sameTeam ? 'me' : 'opp'));
       if (!p.alive) cls += ' dead';
       var nm = p.id === b.myId ? '你' : p.name;
       return '<span class="team-pill ' + cls + '">' + esc(nm) + ' ' + p.hp + '/' + p.maxHp + '</span>';
     }).join('');
     if (teamHtml !== b._teamHtml) { b._teamHtml = teamHtml; b.dom.team.innerHTML = teamHtml; }
 
-    // 技能冷却
+    // 技能冷却（技能1 + 雪人技能2）
     var c = Core.CHARACTERS[me ? me.charId : b.myCharId] || Core.CHARACTERS.archer;
-    if (b.dom.skillName.textContent !== c.skillName) b.dom.skillName.textContent = c.skillName;
-    var cdRatio = 0, cdText = '就绪';
-    if (me && me.alive) {
-      var scd = me.skillCd || c.skillCd || 1;
-      cdRatio = clamp((me.skillTimer || 0) / scd, 0, 1);
-      cdText = (me.skillTimer || 0) > 0.05 ? Math.ceil(me.skillTimer) + 's' : '就绪';
-    } else { cdText = '—'; }
-    b.dom.skillBtn.style.setProperty('--cd', cdRatio.toFixed(3));
-    b.dom.skillBtn.classList.toggle('cooling', cdRatio > 0.02);
-    b.dom.skillBtn.classList.toggle('ready', cdRatio <= 0.02 && !!(me && me.alive));
-    if (b.dom.skillCd.textContent !== cdText) b.dom.skillCd.textContent = cdText;
+    updateSkillBtn(b.dom.skillBtn, b.dom.skillName, b.dom.skillCd, c.skillName, me, me ? (me.skillCd || c.skillCd) : c.skillCd, me ? (me.skillTimer || 0) : 0);
+    if (b.dom.skill2Btn) {
+      if (c.skill2Name) {
+        b.dom.skill2Btn.classList.remove('hidden');
+        updateSkillBtn(b.dom.skill2Btn, b.dom.skill2Name, b.dom.skill2Cd, c.skill2Name, me, me ? (me.skill2Cd || c.skill2Cd || 10) : (c.skill2Cd || 10), me ? (me.skill2Timer || 0) : 0);
+      } else {
+        b.dom.skill2Btn.classList.add('hidden');
+      }
+    }
 
     // PVP 复活提示
     if (isPvp && me && !me.alive && me.respawnTimer > 0) {
@@ -1018,11 +1600,25 @@
   }
 
   /* ---------------- 退出 / 结算 ---------------- */
+  function sendGuestLeave(b, reason) {
+    if (!b || !b.session) return;
+    var msg = { t: 'leave', from: b.session.id, reason: reason || 'exit' };
+    function send() {
+      if (!battle || battle !== b || b.settled || b.finished) return;
+      var sess = b.session;
+      if (sess && sess.client && sess.client.isOpen() && sess.roomTopic) sess.client.publish(sess.roomTopic, msg, 1);
+    }
+    send();
+    setTimeout(send, 1700);
+    setTimeout(send, 3400);
+    setTimeout(send, 5100);
+  }
+
   function onExitBattle() {
     var b = battle; if (!b || b.finished || b.settled || b.exiting) return;
     if (modalOpen()) return;
     if (b.type === 'single') {
-      var rewardNow = b.sim.settlePve('local', 1);
+      var rewardNow = b.sim.settlePve(singleTeamIds(b), 1);
       b.paused = true; b.acc = 0;
       showConfirmModal({
         title: '退出并结算？',
@@ -1033,28 +1629,50 @@
       });
     } else if (b.mode === 'pve') {
       b.paused = true; b.acc = 0;
+      var isHost = b.type === 'host';
       showConfirmModal({
         title: '退出并结算？',
-        desc: '联机 PVE 奖励 ×0.2：金币按当前击杀的 20% 结算，BOSS 装备按 20% 概率保留。退出后队友可以继续战斗。',
+        desc: '联机 PVE 奖励 ×0.2：金币按当前击杀的 20% 结算，BOSS 装备按 20% 概率保留。' + (isHost ? '退出后队友也会按当前进度结算并结束本局。' : '退出后队友可以继续战斗。'),
         okText: '退出并结算', cancelText: '继续战斗',
         onOk: function () {
           closeModal(); b.paused = false; b.lastTs = 0; b.exiting = true;
-          b.session.client.send({ t: 'leave' });
-          battleToast('正在结算奖励…', '', 2200);
-          setTimeout(function () { if (battle === b && !b.settled && !b.finished && modalOpen() === false) { b.exiting = false; } }, 6000);
+          if (isHost) {
+            hostSettleGroup(b, b.session.id, 'exit');
+            if (b.session.guestId && !b.session.settled[b.session.guestId]) hostSettleGroup(b, b.session.guestId, 'end');
+            b.finished = true;
+          } else {
+            sendGuestLeave(b, 'exit');
+            battleToast('正在结算奖励…', '', 2200);
+            setTimeout(function () {
+              if (battle === b && !b.settled && !b.finished) {
+                handleBattleDisconnect(b.session, '房主没有响应，无法结算');
+              }
+            }, 7000);
+          }
         },
         onCancel: function () { closeModal(); b.paused = false; b.lastTs = 0; }
       });
     } else {
       b.paused = true; b.acc = 0;
+      var hostPvp = b.type === 'host';
       showConfirmModal({
         title: '认输并退出？',
         desc: 'PVP 随机匹配中退出将直接判负，对手获胜。',
         okText: '认输退出', cancelText: '继续战斗',
         onOk: function () {
           closeModal(); b.paused = false; b.lastTs = 0; b.exiting = true;
-          b.session.client.send({ t: 'leave' });
-          battleToast('已认输，正在返回结算…', 'warn', 2000);
+          if (hostPvp) {
+            var hp = b.sim.players.find(function (p) { return (p.owner || p.id) === b.session.id; });
+            if (hp && !hp.left) b.sim.removePlayer(hp.id, 'exit');
+          } else {
+            sendGuestLeave(b, 'exit');
+            battleToast('已认输，等待结算…', 'warn', 2000);
+            setTimeout(function () {
+              if (battle === b && !b.finished && !b._pvpResultShown) {
+                handleBattleDisconnect(b.session, '房主没有响应，无法结算');
+              }
+            }, 7000);
+          }
         },
         onCancel: function () { closeModal(); b.paused = false; b.lastTs = 0; }
       });
@@ -1087,13 +1705,13 @@
     var meta = {
       victory: { icon: '🏆', cls: 'win', title: online ? '联机讨伐通关！' : '通关成功！', sub: 'BOSS 已倒下，奖励已入账' },
       defeat: { icon: '💀', cls: 'lose', title: online ? '全队倒下了' : '惜败', sub: '倒下了也可以带走已获得的奖励' },
-      dead: { icon: '💀', cls: 'lose', title: '你已阵亡', sub: '队友仍在战斗，你的奖励已单独结算' },
+      dead: { icon: '💀', cls: 'lose', title: '你的小队已倒下', sub: '队友仍在战斗，你的奖励已单独结算' },
       exit: { icon: '🚪', cls: '', title: '已退出并结算', sub: '已按当前进度结算本局奖励' },
       end: { icon: '🏁', cls: '', title: '对局已结算', sub: '本局奖励已入账' }
     }[reason] || { icon: '🏁', cls: '', title: '结算完成', sub: '' };
     if (reason === 'defeat' && o.simWave) meta.sub = '倒在了第 ' + o.simWave + '/' + (o.simWaves || '?') + ' 波，已获得的奖励照常结算';
     var titlePrefix = online ? '联机 PVE' : '单机 PVE';
-    var subLine = titlePrefix + ' · ' + (cfg.label || '自定义') + ' · 击杀小兵 ' + (reward.minionKills != null ? reward.minionKills : 0) + (reward.totalMinions ? '/' + reward.totalMinions : '') + ' · BOSS ' + (reward.bossKills || 0);
+    var subLine = titlePrefix + ' · ' + (cfg.label || '自定义') + (reward.infinite ? ' · 无尽模式' : '') + ' · 击杀小兵 ' + (reward.minionKills != null ? reward.minionKills : 0) + (reward.totalMinions ? '/' + reward.totalMinions : '') + ' · BOSS ' + (reward.bossKills || 0);
     var equips = reward.equips || [];
     var equipHtml;
     if (equips.length) {
@@ -1151,7 +1769,7 @@
         '<div class="settle-badge ' + (win ? 'win' : 'lose') + '">' + (win ? '🏆' : '⚔️') + '</div>' +
         '<h3 class="settle-title">' + esc(title) + '</h3>' +
         '<p class="settle-sub">' + esc(sub) + '</p>' +
-        '<p class="settle-sub">联机 PVP · 1v1 · ' + esc((b.config && b.config.label) || '') + '</p>' +
+        '<p class="settle-sub">联机 PVP · 1v1 · 公共免费中继随机匹配</p>' +
       '</div>' +
       '<div class="settle-rewards">' +
         '<div class="reward-row"><div class="reward-ico">🎯</div><div class="reward-main"><div class="reward-label">比分（你 : 对手）</div><div class="reward-val">' + (me.kills || 0) + ' : ' + (opp.kills || 0) + '</div></div></div>' +
@@ -1180,7 +1798,7 @@
       '</div>';
     html += '<div class="inv-section-title">⚔️ 装备（击败大局 BOSS 掉落）</div>';
     if (!items.length) {
-      html += '<div class="inv-empty">还没有装备。<br>去「大局」击败第 5 波后的 BOSS，必掉 1 件随机品质装备。<br>联机 PVE 结算时装备按 20% 概率保留。</div>';
+      html += '<div class="inv-empty">还没有装备。<br>去「大局」或「无尽」击败第 5 波后的 BOSS，必掉 1 件随机品质装备。<br>联机 PVE 结算时装备按 20% 概率保留。</div>';
     } else {
       html += '<div class="inv-list">' + items.map(function (it) {
         var rar = Core.RARITIES[it.rarity] || Core.RARITIES.common;
@@ -1237,11 +1855,11 @@
 
     var html =
       '<div class="modal-head"><div><h3>' + (isPvp ? '⚔ 匹配 PVP · 1v1 随机匹配' : '🌐 联机 PVE · 自定义双人讨伐') + '</h3>' +
-      '<p>' + (isPvp ? '随机匹配一名对手，先拿 3 杀获胜（限时 110 秒）' : '与随机匹配的队友并肩作战，房主（先排队者）的自定义配置生效') + '</p></div><button class="modal-close" data-modal-close type="button">✕</button></div>' +
-      '<div class="match-info"><div class="mi-char"><canvas id="matchCharCanvas"></canvas></div><div><b>' + esc(sel.name) + ' · ' + esc(sel.char.name) + '</b><span>' + esc(sel.char.role) + ' · ' + esc(sel.char.skillName) + ' · 装备加成已带入</span></div></div>' +
+      '<p>' + (isPvp ? '公共免费中继随机匹配一名对手，先拿 3 杀获胜（限时 110 秒）' : '公共免费中继随机匹配队友，房主（客户端 id 较小者）的自定义配置生效，房主浏览器权威计算') + '</p></div><button class="modal-close" data-modal-close type="button">✕</button></div>' +
+      '<div class="match-info"><div class="mi-char"><canvas id="matchCharCanvas"></canvas></div><div><b>' + esc(sel.name) + ' · ' + esc(sel.char.name) + '</b><span>' + esc(sel.char.role) + ' · ' + esc(sel.char.skillName) + ' · 装备加成已带入</span><span>' + (isPvp ? 'PVP 1v1 仅主战出战' : '阵容 ' + lineupMembers().length + ' 人全部出战：' + lineupMembers().map(function (r) { return r.name; }).join(' / ')) + '</span></div></div>' +
       '<div class="field"><label>玩家昵称（最多 12 字）</label><input id="matchNameInput" type="text" maxlength="12" value="' + esc(save.name) + '" placeholder="输入昵称"></div>';
     if (isPvp) {
-      html += '<div class="cfg-summary"><b>1v1 对决</b>：自动攻击最近对手、手动释放技能 · 装备与角色属性生效 · 断线/退出判负 · 先 3 杀获胜。</div>';
+      html += '<div class="cfg-summary"><b>1v1 对决</b>：仅主战角色出战 · 自动攻击最近对手、手动释放技能 · 装备与角色属性生效 · 断线/退出判负 · 先 3 杀获胜。</div>';
     } else {
       html += '<div class="cfg-summary" id="cfgSummary">' + cfgSummaryHtml() + '</div>' +
         '<div class="seg" id="presetSeg" style="margin-bottom:10px">' +
@@ -1312,54 +1930,29 @@
   }
 
   /* ============================================================
-   * 联机节点状态
+   * 联机节点状态（公共免费 MQTT 中继探活）
    * ============================================================ */
   function updateServerStatusUI(online, n) {
     var el = $('serverStatus'); if (!el) return;
-    el.innerHTML = '<i class="dot ' + (online ? 'online' : 'offline') + '"></i>' + (online ? '联机节点在线 · ' + (n != null ? n + ' 人' : '正常') : '联机节点离线（单机可正常玩）');
+    el.innerHTML = '<i class="dot ' + (online ? 'online' : 'offline') + '"></i>' + (online ? '公共联机中继在线' + (n != null ? ' · ' + n + ' 人' : '') : '公共中继暂不可用（单机可正常玩）');
   }
   var statusChecking = false;
   function checkServerStatus() {
     if (statusChecking) return;
-    var url = resolveHealthUrl();
-    if (!url || url.indexOf('REPLACE_TUNNEL_HOST') >= 0) { updateServerStatusUI(false, 0); return; }
     statusChecking = true;
-    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 12000);
-    fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    }).then(function (j) {
-      clearTimeout(timer); statusChecking = false;
-      if (j && j.ok) updateServerStatusUI(true, j.online); else updateServerStatusUI(false, 0);
-    }).catch(function () { clearTimeout(timer); statusChecking = false; updateServerStatusUI(false, 0); });
-  }
-
-  /* 联机节点域名自愈：从 GitHub Pages 上的 tunnel.json 拉取最新免费隧道域名
-   * （隧道重启换域名后，已安装的 APK 与已打开的 Pages 都会自动跟随最新地址） */
-  var tunnelRefreshing = false;
-  function refreshTunnelConfig(cb) {
-    if (tunnelRefreshing) { if (cb) cb(); return; }
-    var base = CFG.PAGES_URL || '';
-    if (!base || location.hostname === 'localhost' || location.hostname === '127.0.0.1') { if (cb) cb(); return; }
-    var url = base.replace(/\/?$/, '/') + 'tunnel.json?t=' + Date.now();
-    tunnelRefreshing = true;
-    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 7000);
-    fetch(url, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    }).then(function (j) {
-      clearTimeout(timer); tunnelRefreshing = false;
-      if (j && j.host && /^[a-z0-9.-]+$/i.test(j.host)) {
-        if (CFG.TUNNEL_HOST !== j.host) {
-          CFG.TUNNEL_HOST = j.host;
-          CFG.WS_URL = j.ws || ('wss://' + j.host + '/ws');
-          CFG.HEALTH_URL = j.health || ('https://' + j.host + '/health');
-        }
-      }
-      if (cb) cb();
-    }).catch(function () { clearTimeout(timer); tunnelRefreshing = false; if (cb) cb(); });
+    var probe = new Net.MqttClient({
+      url: CFG.MQTT_URL || 'wss://broker.emqx.io:8084/mqtt',
+      clientId: 'fa_probe_' + Math.random().toString(36).slice(2, 8)
+    });
+    probe.connect(6000).then(function () {
+      statusChecking = false;
+      updateServerStatusUI(true, null);
+      probe.close();
+    }).catch(function () {
+      statusChecking = false;
+      updateServerStatusUI(false, 0);
+      probe.close();
+    });
   }
 
   /* ============================================================
@@ -1411,7 +2004,7 @@
         try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { el.scrollIntoView(); }
         el.classList.remove('pulse-card'); void el.offsetWidth; el.classList.add('pulse-card');
       }
-      toast('已定位到单机 PVE：选择小局 / 大局后开始');
+      toast('已定位到单机 PVE：选择小局 / 大局 / 无尽后开始');
     });
     $('btnPveMatch').addEventListener('click', function () { SFX('click'); openMatchModal('pve'); });
     $('btnPvpMatch').addEventListener('click', function () { SFX('click'); openMatchModal('pvp'); });
@@ -1422,17 +2015,28 @@
     // 模式卡片
     $('modeCards').addEventListener('click', function (e) {
       var card = e.target.closest('.mode-card'); if (!card) return;
-      var m = card.getAttribute('data-mode'); if (m !== 'small' && m !== 'big') return;
+      var m = card.getAttribute('data-mode'); if (m !== 'small' && m !== 'big' && m !== 'endless') return;
       save.pveMode = m; saveNow(); SFX('click'); renderModeCards();
+    });
+
+    // 阵容扩容 / 阵容 chip
+    $('btnExpandLineup').addEventListener('click', function () { expandLineup(); });
+    $('lineupChips').addEventListener('click', function (e) {
+      var rm = e.target.closest('[data-lineup-remove]');
+      if (rm) { e.stopPropagation(); toggleLineup(rm.getAttribute('data-lineup-remove')); return; }
+      var chip = e.target.closest('[data-chip-main]');
+      if (chip) { setMainChar(chip.getAttribute('data-chip-main')); }
     });
 
     // 角色卡片
     $('roster').addEventListener('click', function (e) {
       var ub = e.target.closest('[data-unlock]');
       if (ub) { e.stopPropagation(); unlockChar(ub.getAttribute('data-unlock')); return; }
+      var lb = e.target.closest('[data-lineup]');
+      if (lb) { e.stopPropagation(); toggleLineup(lb.getAttribute('data-lineup')); return; }
       var card = e.target.closest('.char-card'); if (!card) return;
       var id = card.getAttribute('data-id'); var r = getRosterEntry(id); if (!r) return;
-      if (r.unlocked) { save.selectedChar = id; saveNow(); SFX('click'); renderHome(); }
+      if (r.unlocked) setMainChar(id);
       else unlockChar(id);
     });
     $('roster').addEventListener('keydown', function (e) {
@@ -1459,7 +2063,8 @@
     // 退出按钮
     $('btnExitBattle').addEventListener('click', function (e) { e.preventDefault(); onExitBattle(); });
     // 技能按钮
-    $('btnSkill').addEventListener('pointerdown', function (e) { e.preventDefault(); queueSkill(); });
+    $('btnSkill').addEventListener('pointerdown', function (e) { e.preventDefault(); queueSkill(1); });
+    $('btnSkill2').addEventListener('pointerdown', function (e) { e.preventDefault(); queueSkill(2); });
     bindJoystick();
 
     // 键盘
@@ -1471,7 +2076,8 @@
       if (!battle) return;
       var k = (e.key || '').toLowerCase();
       if (k === 'escape') { onExitBattle(); return; }
-      if (k === ' ' || k === 'j') { e.preventDefault(); if (!e.repeat) queueSkill(); return; }
+      if (k === ' ' || k === 'j') { e.preventDefault(); if (!e.repeat) queueSkill(1); return; }
+      if (k === 'q' || k === 'e') { e.preventDefault(); if (!e.repeat) queueSkill(2); return; }
       if (k === 'w' || k === 'a' || k === 's' || k === 'd' || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright') {
         e.preventDefault(); keyState[k] = true;
       }
@@ -1485,9 +2091,8 @@
 
     renderHome();
     startHomeAnim();
-    refreshTunnelConfig(function () { checkServerStatus(); });
-    setInterval(function () { refreshTunnelConfig(function () { checkServerStatus(); }); }, 60000);
-    setInterval(checkServerStatus, 25000);
+    checkServerStatus();
+    setInterval(checkServerStatus, 60000);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

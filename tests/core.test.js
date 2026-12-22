@@ -268,4 +268,150 @@ test('未知指令与缺少反斜杠给提示', () => {
   assert.strictEqual(Console.execute('', p).ok, false);
 });
 
+console.log('== v2.0 改版：无尽模式 / 阵容队友 / 雪人双技能 ==');
+test('无尽·高局：无限波次、每 5 波 1 BOSS、不会在 5 波后自动通关', () => {
+  const c = Core.sanitizePveConfig({ id: 'endless' });
+  assert.strictEqual(c.infinite, true);
+  assert.strictEqual(c.bossEvery, 5);
+  const sim = makePveSim({ id: 'endless' }, { seed: 7, charId: 'archer' });
+  const p = sim.players[0];
+  p.atk = 99999; p.atkCd = 0.02; p.range = 3000; p.speed = 600;
+  let events = [];
+  for (let i = 0; i < 3600 && sim.status === 'running'; i++) {
+    sim.update(1 / 30);
+    events = events.concat(sim.drainEvents());
+    if (sim.wave >= 6 && sim.bossKills >= 1) break;
+  }
+  assert.strictEqual(sim.status, 'running');
+  assert.ok(sim.wave >= 6, '应进入第 6 波以上，实际 ' + sim.wave);
+  assert.ok(sim.bossKills >= 1, '应击败过至少 1 个 BOSS');
+  const snap = sim.snapshot(false);
+  assert.strictEqual(snap.infinite, true);
+  assert.strictEqual(snap.totalMinions, 0);
+  const settle = sim.settlePve('local', 1);
+  assert.strictEqual(settle.infinite, true);
+  assert.strictEqual(settle.totalMinions, 0);
+});
+test('雪人技能1「雪球狂砸」：持续 5 秒、每秒 2 发（共 10 发）', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 21, charId: 'snowman' });
+  const p = sim.players[0];
+  p.range = 0; p.atkTimer = 99; // 禁用普攻
+  sim.enemies.forEach(e => { e.hp = 999999; e.maxHp = 999999; }); // 不让小兵提前死亡结束对局
+  sim.setInput('local', { mx: 0, my: 0, skill: true });
+  sim.update(1 / 30);
+  assert.ok(p.barrage, '应进入雪球狂砸状态');
+  assert.strictEqual(Core.CHARACTERS.snowman.skillName, '雪球狂砸');
+  assert.ok(p.skillTimer > 8, '技能1应进入冷却');
+  const evs0 = sim.drainEvents();
+  let shots = evs0.filter(e => e.type === 'shoot' && e.kind === 'snowball').length;
+  const steps = Math.round(5.2 * 30);
+  for (let i = 0; i < steps && sim.status === 'running'; i++) {
+    sim.update(1 / 30);
+    shots += sim.drainEvents().filter(e => e.type === 'shoot' && e.kind === 'snowball').length;
+  }
+  assert.strictEqual(shots, 10, '5 秒内应恰好发射 10 发雪球，实际 ' + shots);
+  assert.strictEqual(p.barrage, null, '5 秒后雪球狂砸结束');
+});
+test('雪人技能2为原「极寒暴雪」：独立冷却、范围伤害与冻结/减速', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 22, charId: 'snowman' });
+  const p = sim.players[0];
+  const enemy = sim.enemies[0];
+  enemy.x = p.x + 60; enemy.y = p.y;
+  sim.setInput('local', { mx: 0, my: 0, skill2: true });
+  sim.update(1 / 30);
+  const evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.name === '极寒暴雪'), '应释放极寒暴雪');
+  assert.ok(evs.some(e => e.type === 'aoe' && e.kind === 'blizzard'), '应有暴雪范围特效');
+  assert.ok(p.skill2Timer > 8, '技能2应进入独立冷却');
+  assert.strictEqual(p.skillTimer, 0, '技能2不应占用技能1冷却');
+  assert.ok(enemy.slowTimer > 0 || !enemy.alive, '命中敌人应减速或击杀');
+});
+test('阵容：最多 5 名角色同时出战且出生位置不重叠', () => {
+  const players = [
+    { id: 'local', charId: 'archer', owner: 'local' },
+    { id: 'a1', charId: 'swordsman', owner: 'local', companion: true, ai: true },
+    { id: 'a2', charId: 'vanguard', owner: 'local', companion: true, ai: true },
+    { id: 'a3', charId: 'snowman', owner: 'local', companion: true, ai: true },
+    { id: 'a4', charId: 'archer', owner: 'local', companion: true, ai: true }
+  ];
+  const sim = makePveSim({ id: 'big' }, { seed: 31, players });
+  assert.strictEqual(sim.players.length, 5);
+  const xs = sim.players.map(p => p.spawnX);
+  assert.strictEqual(new Set(xs).size, 5, '5 名角色出生点应各不相同');
+  assert.ok(Math.min(...xs) > 0 && Math.max(...xs) < Core.WORLD.w);
+  assert.strictEqual(sim.players.filter(p => p.ai).length, 4);
+  assert.strictEqual(sim.players.filter(p => p.companion).length, 4);
+});
+test('阵容队友 AI：会自动移动与作战；玩家接管后关闭该角色 AI', () => {
+  const players = [
+    { id: 'local', charId: 'archer', owner: 'local' },
+    { id: 'a1', charId: 'swordsman', owner: 'local', companion: true, ai: true },
+    { id: 'a2', charId: 'vanguard', owner: 'local', companion: true, ai: true }
+  ];
+  const sim = makePveSim({ id: 'big' }, { seed: 32, players });
+  const start = sim.players.map(p => ({ x: p.x, y: p.y }));
+  for (let i = 0; i < 180 && sim.status === 'running'; i++) {
+    sim.setInput('local', { mx: 0, my: 0 });
+    sim.update(1 / 30);
+    sim.drainEvents();
+  }
+  let moved = 0;
+  for (let i = 1; i < sim.players.length; i++) {
+    if (Math.hypot(sim.players[i].x - start[i].x, sim.players[i].y - start[i].y) > 25) moved++;
+  }
+  assert.ok(moved >= 1, '至少 1 名 AI 队友应主动移动接近敌人');
+  const mate = sim.players[1];
+  assert.strictEqual(mate.ai, true);
+  sim.setInput(mate.id, { mx: 1, my: 0, skill: true });
+  assert.strictEqual(mate.ai, false, '真人接管后应关闭 AI');
+  assert.ok(mate.skillQueued, '接管输入应能排队技能');
+});
+test('阵容主战阵亡：队友存活则战斗继续，全队阵亡才判负并触发 groupDown', () => {
+  const players = [
+    { id: 'local', charId: 'archer', owner: 'local' },
+    { id: 'a1', charId: 'swordsman', owner: 'local', companion: true, ai: true }
+  ];
+  const sim = makePveSim({ id: 'small' }, { seed: 33, players });
+  sim.drainEvents();
+  sim._dealDamage(sim.players[0], 99999, null);
+  let evs = sim.drainEvents();
+  assert.strictEqual(sim.status, 'running', '还有队友存活，不应结束');
+  assert.ok(!evs.some(e => e.type === 'groupDown'), '队伍尚未全灭，不应触发 groupDown');
+  sim._dealDamage(sim.players[1], 99999, null);
+  evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'groupDown' && e.owner === 'local'), '全队阵亡应触发 groupDown');
+  assert.strictEqual(sim.status, 'ended');
+  assert.strictEqual(sim.endReason, 'defeat');
+});
+test('阵容结算：主战 + 队友的 BOSS 装备一起归入本队结算', () => {
+  const players = [
+    { id: 'local', charId: 'archer', owner: 'local' },
+    { id: 'a1', charId: 'swordsman', owner: 'local', companion: true, ai: true },
+    { id: 'a2', charId: 'snowman', owner: 'local', companion: true, ai: true }
+  ];
+  const sim = makePveSim({ id: 'big' }, { seed: 34, players });
+  sim.minionKills = 17;
+  const eq1 = Core.rollEquipment(Core.makeRng(1));
+  const eq2 = Core.rollEquipment(Core.makeRng(2));
+  sim.drops.push({ ownerId: 'local', equip: eq1, from: 'boss', x: 0, y: 0 });
+  sim.drops.push({ ownerId: 'a2', equip: eq2, from: 'boss', x: 0, y: 0 });
+  const single = sim.settlePve('local', 1);
+  assert.strictEqual(single.equips.length, 1, '只传主战 id 只拿到主战自己的掉落');
+  const team = sim.settlePve(['local', 'a1', 'a2'], 1);
+  assert.strictEqual(team.gold, 17);
+  assert.strictEqual(team.equips.length, 2, '整队结算应包含队友归属的装备');
+  assert.strictEqual(team.totalMinions, 20);
+});
+test('BOSS 装备优先归属真人主战而非 AI 队友', () => {
+  const players = [
+    { id: 'local', charId: 'archer', owner: 'local' },
+    { id: 'a1', charId: 'swordsman', owner: 'local', companion: true, ai: true }
+  ];
+  const sim = makePveSim({ id: 'big' }, { seed: 35, players });
+  sim.drainEvents();
+  for (let i = 0; i < 8; i++) sim._bossLoot({ x: 100, y: 100 }, sim.players[0]);
+  assert.strictEqual(sim.drops.length, 8);
+  assert.ok(sim.drops.every(d => d.ownerId === 'local'), '有真人主战存活时 BOSS 装备应归真人主战');
+});
+
 console.log('\n通过 ' + passed + ' 项测试');
