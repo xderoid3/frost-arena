@@ -1,7 +1,6 @@
-/* 雪境乱斗 · 核心规则与指令自测（node tests/core.test.js） */
+/* 雪境乱斗 · 核心规则自测（node tests/core.test.js） */
 const assert = require('assert');
 const Core = require('../www/js/core.js');
-const Console = require('../www/js/console.js');
 
 let passed = 0;
 function test(name, fn) {
@@ -196,76 +195,6 @@ test('装备加成会进入角色属性', () => {
   const sim = new Core.FrostSim({ mode: 'pve', config: { id: 'small' }, players: [{ id: 'local', charId: 'archer', bonuses }] });
   assert.ok(sim.players[0].atk > Core.CHARACTERS.archer.atk);
   assert.ok(sim.players[0].cdMul < 1);
-});
-
-console.log('== 对话框指令 ==');
-function newProfile() {
-  return { gold: 0, materials: {}, slashCount: 0, unlocked: ['archer', 'swordsman', 'vanguard'], customChars: [], customCounter: 0 };
-}
-test('\\ 返回帮助（有什么）', () => {
-  const p = newProfile();
-  const r = Console.execute('\\', p);
-  assert.ok(r.ok);
-  assert.ok(r.message.includes('可用指令'));
-  assert.ok(r.message.includes('\\1') && r.message.includes('\\2') && r.message.includes('\\3'));
-  assert.ok(r.message.includes('弓箭手') && r.message.includes('雪人'));
-});
-test('\\1 金币100 任意材料10 → 新增一个需该条件的角色', () => {
-  const p = newProfile();
-  const r = Console.execute('\\1 金币100 任意材料10', p);
-  assert.ok(r.ok, r.message);
-  assert.strictEqual(p.customChars.length, 1);
-  const c = p.customChars[0];
-  assert.strictEqual(c.name, '自定义角色1');
-  assert.strictEqual(c.cost.gold, 100);
-  assert.strictEqual(c.cost.materials['任意材料'], 10);
-  assert.strictEqual(p.unlocked.includes(c.id), false);
-});
-test('\\1 雪人猎手 金币 80 冰晶 5 → 按名字关键词选模板并解析空格数量', () => {
-  const p = newProfile();
-  const r = Console.execute('\\1 雪人猎手 金币 80 冰晶 5', p);
-  assert.ok(r.ok, r.message);
-  const c = p.customChars[0];
-  assert.strictEqual(c.name, '雪人猎手');
-  assert.strictEqual(c.archetype, 'snowman');
-  assert.strictEqual(c.cost.gold, 80);
-  assert.strictEqual(c.cost.materials['冰晶'], 5);
-});
-test('\\1 免费角色 → 直接解锁；重名报错', () => {
-  const p = newProfile();
-  const r = Console.execute('\\1 风行者', p);
-  assert.ok(r.ok);
-  assert.ok(p.unlocked.includes(p.customChars[0].id));
-  assert.strictEqual(p.customChars[0].cost, null);
-  const r2 = Console.execute('\\1 风行者', p);
-  assert.strictEqual(r2.ok, false);
-  assert.ok(r2.message.includes('已存在'));
-});
-test('\\2 任意材料10 / 冰晶 5 / 裸数字 / 金币100', () => {
-  const p = newProfile();
-  Console.execute('\\2 任意材料10', p);
-  assert.strictEqual(p.materials['任意材料'], 10);
-  Console.execute('\\2 冰晶 5', p);
-  assert.strictEqual(p.materials['冰晶'], 5);
-  Console.execute('\\2 7', p);
-  assert.strictEqual(p.materials['任意材料'], 17);
-  Console.execute('\\2 金币100', p);
-  assert.strictEqual(p.gold, 100);
-  assert.strictEqual(Console.totalMaterials(p), 22);
-});
-test('\\3 增加 \\数（默认 +1 / 指定 +N / 非法参数）', () => {
-  const p = newProfile();
-  Console.execute('\\3', p); assert.strictEqual(p.slashCount, 1);
-  Console.execute('\\3 9', p); assert.strictEqual(p.slashCount, 10);
-  const bad = Console.execute('\\3 abc', p); assert.strictEqual(bad.ok, false);
-  const bad2 = Console.execute('\\3 0', p); assert.strictEqual(bad2.ok, false);
-  assert.strictEqual(p.slashCount, 10);
-});
-test('未知指令与缺少反斜杠给提示', () => {
-  const p = newProfile();
-  assert.strictEqual(Console.execute('\\9', p).ok, false);
-  assert.strictEqual(Console.execute('金币100', p).ok, false);
-  assert.strictEqual(Console.execute('', p).ok, false);
 });
 
 console.log('== v2.0 改版：无尽模式 / 阵容队友 / 雪人双技能 ==');

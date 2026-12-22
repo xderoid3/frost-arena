@@ -1,15 +1,47 @@
 /* ============================================================
  * 雪境乱斗 · Frost Arena — 应用主逻辑
- * 主页 / 角色解锁 / 背包装备 / 对话框指令 / 单机 PVE / 联机匹配
+ * 主页 / 角色解锁 / 背包装备 / 新手教程 / 单机 PVE / 联机匹配
  * ============================================================ */
 (function () {
   'use strict';
-  var Core = window.FrostCore, FC = window.FrostConsole, R = window.FrostRender, Net = window.FrostNet;
+  var Core = window.FrostCore, R = window.FrostRender, Net = window.FrostNet;
   var CFG = window.FROST_CONFIG || {};
   var $ = function (id) { return document.getElementById(id); };
   var SAVE_KEY = 'frost_arena_save_v1';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
   var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman'];
+  function totalMaterials(profile) {
+    var t = 0, m = (profile && profile.materials) || {};
+    for (var k in m) if (Object.prototype.hasOwnProperty.call(m, k)) t += (Number(m[k]) || 0);
+    return t;
+  }
+  function costText(cost) {
+    if (!cost) return '免费';
+    var parts = [];
+    if (cost.gold > 0) parts.push('金币' + cost.gold);
+    var mats = cost.materials || {};
+    for (var k in mats) if (mats[k] > 0) parts.push(k + mats[k]);
+    return parts.length ? parts.join(' + ') : '免费';
+  }
+  function allRoster(profile) {
+    var list = CHAR_ORDER.map(function (id) {
+      var c = Core.CHARACTERS[id];
+      return {
+        id: id, name: c.name, archetype: id, builtin: true,
+        unlocked: (profile.unlocked || []).indexOf(id) >= 0,
+        cost: id === 'snowman' ? { gold: 100, materials: {} } : null
+      };
+    });
+    (profile.customChars || []).forEach(function (cc) {
+      list.push({
+        id: cc.id, name: cc.name, archetype: cc.archetype, builtin: false,
+        unlocked: (profile.unlocked || []).indexOf(cc.id) >= 0,
+        cost: cc.cost || null, custom: true
+      });
+    });
+    return list;
+  }
 
   /* ============================================================
    * 存档
@@ -23,10 +55,7 @@
       selectedChar: 'archer', pveMode: 'endless', lineup: ['archer'], lineupBought: 0,
       name: '玩家' + Math.floor(1000 + Math.random() * 9000),
       stats: { runs: 0, kills: 0, pveWins: 0, pvpWins: 0 },
-      consoleLog: [
-        { t: '❄ 欢迎来到雪境乱斗！输入 \\ 查看有什么。', c: 'sys' },
-        { t: '常用：\\1 金币100 任意材料10（增加角色） · \\2 任意材料10（增加材料） · \\3 1（增加 \\数）', c: 'sys' }
-      ],
+      tutorialSeen: false,
       muted: false
     };
   }
@@ -41,10 +70,8 @@
     s.customCounter = Math.max(0, Math.floor(Number(s.customCounter) || 0));
     s.equipment = Array.isArray(s.equipment) ? s.equipment.filter(function (e) { return e && e.uid && e.tplId; }) : [];
     if (s.equipped && !s.equipment.some(function (e) { return e.uid === s.equipped; })) s.equipped = null;
-    if (!Array.isArray(s.consoleLog) || !s.consoleLog.length) s.consoleLog = defaultSave().consoleLog;
-    if (typeof s.consoleLog[0] === 'string') s.consoleLog = s.consoleLog.map(function (t) { return { t: t, c: '' }; });
-    s.consoleLog = s.consoleLog.slice(-60);
     s.stats = Object.assign({ runs: 0, kills: 0, pveWins: 0, pvpWins: 0 }, s.stats || {});
+    s.tutorialSeen = !!s.tutorialSeen;
     s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless') ? s.pveMode : 'endless';
     s.lineupBought = Math.max(0, Math.floor(Number(s.lineupBought) || 0));
     var cap0 = 2 + s.lineupBought;
@@ -155,7 +182,7 @@
    * 角色 / 资源 / 解锁
    * ============================================================ */
   function getRoster() {
-    return FC.allRoster(save).map(function (r) {
+    return allRoster(save).map(function (r) {
       var c = Core.CHARACTERS[r.archetype] || Core.CHARACTERS.archer;
       return Object.assign({}, r, { char: c });
     });
@@ -297,7 +324,7 @@
   function canAfford(cost) {
     if (!cost) return true;
     if ((cost.gold || 0) > save.gold) return false;
-    var mats = cost.materials || {}, anyNeed = 0, specific = 0, total = FC.totalMaterials(save);
+    var mats = cost.materials || {}, anyNeed = 0, specific = 0, total = totalMaterials(save);
     for (var k in mats) {
       var n = mats[k] || 0; if (n <= 0) continue;
       if (k === '任意材料') anyNeed += n;
@@ -308,7 +335,7 @@
   function missingText(cost) {
     var parts = [];
     if ((cost.gold || 0) > save.gold) parts.push('金币还差 ' + ((cost.gold || 0) - save.gold));
-    var mats = cost.materials || {}, anyNeed = 0, specific = 0, total = FC.totalMaterials(save);
+    var mats = cost.materials || {}, anyNeed = 0, specific = 0, total = totalMaterials(save);
     for (var k in mats) {
       var n = mats[k] || 0; if (n <= 0) continue;
       if (k === '任意材料') anyNeed += n;
@@ -356,19 +383,8 @@
   /* ============================================================
    * 主页渲染
    * ============================================================ */
-  function addLog(text, cls) {
-    save.consoleLog.push({ t: text, c: cls || '' });
-    if (save.consoleLog.length > 60) save.consoleLog = save.consoleLog.slice(-60);
-  }
-  function renderConsole() {
-    var el = $('consoleLog'); if (!el) return;
-    el.innerHTML = save.consoleLog.map(function (l) { return '<div class="cline ' + (l.c || '') + '">' + esc(l.t) + '</div>'; }).join('');
-    el.scrollTop = el.scrollHeight;
-  }
   function renderChips() {
     $('chipGold').textContent = save.gold;
-    $('chipMats').textContent = FC.totalMaterials(save);
-    $('chipSlash').textContent = save.slashCount;
   }
   function renderHero() {
     var sel = ensureSelection(); var c = sel.char; var st = statsFor(sel.archetype);
@@ -420,7 +436,7 @@
     var html = roster.map(function (r) {
       var c = r.char;
       var locked = !r.unlocked;
-      var costStr = locked ? FC.costText(r.cost) : '';
+      var costStr = locked ? costText(r.cost) : '';
       var isMain = r.id === sel.id;
       var lineCount = lineup.filter(function (x) { return x === r.id; }).length;
       var inLine = lineCount > 0;
@@ -467,22 +483,7 @@
     if (muteBtn) muteBtn.textContent = save.muted ? '🔇 静音' : '🔊 音效';
   }
   function renderHome() {
-    if (!save.consoleLog || !save.consoleLog.length) save.consoleLog = defaultSave().consoleLog;
-    renderChips(); renderHero(); renderRoster(); renderLineupPanel(); renderModeCards(); renderEquip(); renderConsole();
-  }
-
-  /* ============================================================
-   * 对话框指令
-   * ============================================================ */
-  function execConsole(raw) {
-    raw = String(raw == null ? '' : raw).trim();
-    if (!raw) return;
-    addLog('› ' + raw, 'cmd');
-    var res;
-    try { res = FC.execute(raw, save); } catch (e) { res = { ok: false, message: '指令执行出错：' + e.message }; }
-    addLog(res.message, res.ok ? 'ok' : 'err');
-    if (res.ok) SFX(res.changed ? 'coin' : 'click');
-    if (res.changed) { saveNow(); renderHome(); } else { renderConsole(); }
+    renderChips(); renderHero(); renderRoster(); renderLineupPanel(); renderModeCards(); renderEquip();
   }
 
   /* ============================================================
@@ -1831,8 +1832,6 @@
     var html = '<div class="modal-head"><div><h3>🎒 背包与装备</h3><p>装备加成会带入单机与联机对局（服务器按装备模板重新计算）</p></div><button class="modal-close" data-modal-close type="button">✕</button></div>';
     html += '<div class="inv-meta">' +
       '<div class="ms-item">金币<b>' + save.gold + '</b></div>' +
-      '<div class="ms-item">材料总数<b>' + FC.totalMaterials(save) + '</b></div>' +
-      '<div class="ms-item">\\数<b>' + save.slashCount + '</b></div>' +
       '<div class="ms-item">装备<b>' + save.equipment.length + ' 件</b></div>' +
       '<div class="ms-item">胜场<b>' + (save.stats.pveWins || 0) + ' PVE / ' + (save.stats.pvpWins || 0) + ' PVP</b></div>' +
       '</div>';
@@ -1851,16 +1850,6 @@
           '</div>';
       }).join('') + '</div>';
     }
-    var matKeys = Object.keys(save.materials).filter(function (k) { return save.materials[k] > 0; });
-    html += '<div class="inv-section-title">🧊 材料</div>';
-    if (!matKeys.length) html += '<div class="mat-none">暂无材料。可在对话框输入 <code>\\2 任意材料10</code> 增加材料（材料系统尚未开放掉落）。</div>';
-    else html += '<div class="mat-list">' + matKeys.map(function (k) { return '<span class="mat-pill">' + esc(k) + ' <b>×' + save.materials[k] + '</b></span>'; }).join('') + '</div>';
-    if (save.customChars.length) {
-      html += '<div class="inv-section-title">✨ 自定义角色</div><div class="mat-list">' + save.customChars.map(function (c) {
-        var unlocked = save.unlocked.indexOf(c.id) >= 0;
-        return '<span class="mat-pill">' + esc(c.name) + ' <b>· ' + esc((Core.CHARACTERS[c.archetype] || {}).name || c.archetype) + (unlocked ? ' · 已解锁' : ' · 未解锁') + '</b></span>';
-      }).join('') + '</div>';
-    }
     html += '<div class="modal-actions"><button class="btn btn-ghost" data-modal-close type="button">关闭</button></div>';
     openModal(html, { dismissible: true });
     $('modalCard').querySelectorAll('[data-equip]').forEach(function (btn) {
@@ -1870,6 +1859,91 @@
           save.equipped = uid; saveNow(); SFX('click'); openInventory(); renderHome();
         }
       });
+    });
+  }
+
+  /* ============================================================
+   * 新手教程（6 步）
+   * ============================================================ */
+  var TUTORIAL_STEPS = [
+    {
+      icon: '🎮',
+      title: '操作与目标',
+      html: '<ul>' +
+        '<li>手机：拖动左下摇杆移动，角色会自动瞄准普攻；右下按钮释放技能。</li>' +
+        '<li>电脑：WASD / 方向键移动，空格或 J 放技能 1，Q 或 E 放技能 2。</li>' +
+        '<li>单机 PVE 里阵亡，或点「退出并结算」主动离开，都会按当前击杀与进度结算奖励，不会白打。</li>' +
+        '</ul>'
+    },
+    {
+      icon: '🧑‍🤝‍🧑',
+      title: '出战阵容（上限 ∞）',
+      html: '<ul>' +
+        '<li>初始阵容容量 2 人，上限 ∞（可无限扩容）。首次扩容 100 金币，之后每次 +100：100、200、300、400…</li>' +
+        '<li>点角色卡可切换主战；点「上阵 +1」能把同一名角色反复加入阵容，直到占满容量（比如组一队雪人）。</li>' +
+        '<li>阵容里的队友槽位可点 ✕ 单独下阵，主战不会被移除。</li>' +
+        '</ul>'
+    },
+    {
+      icon: '🗺️',
+      title: '单机模式与奖励',
+      html: '<ul>' +
+        '<li><b>小局</b>：5 波 × 2 = 10 小兵，没有 BOSS。</li>' +
+        '<li><b>大局</b>：5 波 × 4 = 20 小兵，第 5 波后 1 只 BOSS，BOSS 必掉 1 件装备。</li>' +
+        '<li><b>无尽·高局</b>（新存档默认）：无限波次，每 5 波 1 只 BOSS，强度持续提升，不会自动通关。</li>' +
+        '<li>1 小兵 = 1 金币；BOSS 掉装备；材料系统暂未开放掉落。</li>' +
+        '</ul>'
+    },
+    {
+      icon: '❄️',
+      title: '角色与雪人双技能',
+      html: '<ul>' +
+        '<li>免费角色：弓箭手（远程）、剑士（均衡）、前锋（近战突击）。</li>' +
+        '<li>雪人：100 金币解锁，拥有两个独立冷却的技能。</li>' +
+        '<li><b>技能 1「雪球狂砸」</b>：持续 5 秒，每秒 2 发共 10 发雪球，自动砸向周围敌人。</li>' +
+        '<li><b>技能 2「极寒暴雪」</b>：召唤暴雪，持续伤害并减速冻结范围内的敌人。</li>' +
+        '</ul>'
+    },
+    {
+      icon: '🎒',
+      title: '装备与背包',
+      html: '<ul>' +
+        '<li>击败大局或无尽的第 5 波 BOSS 必掉 1 件随机品质装备（普通 / 稀有 / 史诗 / 传说），自动进入背包。</li>' +
+        '<li>评分更高的新装备会自动装备；也可点右上角「背包」查看属性、手动切换。</li>' +
+        '<li>已装备的加成会带入单机与联机对局；联机 PVE 结算时装备按 20% 概率保留。</li>' +
+        '</ul>'
+    },
+    {
+      icon: '🌐',
+      title: '公共免费联机',
+      html: '<ul>' +
+        '<li><b>联机 PVE</b>：右上角随机匹配队友，2 人自定义讨伐 BOSS；联机结算奖励 ×0.2。</li>' +
+        '<li><b>匹配 PVP</b>：1v1 随机对战，仅主战出战，先拿 3 杀或 110 秒时间到判定胜负。</li>' +
+        '<li>联机走公共免费中继，不需要房间号或内网穿透；对手退出判你胜，自己退出判负。</li>' +
+        '</ul>'
+    }
+  ];
+  function openTutorial(step) {
+    step = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, Number(step) || 0));
+    if (!save.tutorialSeen) { save.tutorialSeen = true; saveNow(); }
+    var st = TUTORIAL_STEPS[step], last = step === TUTORIAL_STEPS.length - 1;
+    var dots = TUTORIAL_STEPS.map(function (_, i) {
+      return '<i class="tut-dot' + (i === step ? ' active' : (i < step ? ' done' : '')) + '"></i>';
+    }).join('');
+    var html =
+      '<div class="modal-head"><div><h3>📖 新手教程</h3><p>雪境乱斗 · ' + TUTORIAL_STEPS.length + ' 步快速上手</p></div><button class="modal-close" data-modal-close type="button">✕</button></div>' +
+      '<div class="tut-progress"><span id="tutStepLabel">第 ' + (step + 1) + ' / ' + TUTORIAL_STEPS.length + ' 步</span><div class="tut-dots">' + dots + '</div></div>' +
+      '<div class="tut-step-card"><div class="tut-icon">' + st.icon + '</div><h4>' + esc(st.title) + '</h4><div class="tut-body">' + st.html + '</div></div>' +
+      '<div class="modal-actions tut-actions">' +
+        '<button class="btn btn-ghost" id="tutPrev" type="button"' + (step === 0 ? ' disabled' : '') + '>← 上一步</button>' +
+        '<button class="btn btn-primary" id="tutNext" type="button">' + (last ? '开始冒险 🚀' : '下一步 →') + '</button>' +
+      '</div>';
+    openModal(html, { dismissible: true });
+    $('tutPrev').addEventListener('click', function () { SFX('click'); openTutorial(step - 1); });
+    $('tutNext').addEventListener('click', function () {
+      SFX('click');
+      if (last) { closeModal(); toast('教程完成，祝你在雪境乱斗里玩得开心 ❄'); return; }
+      openTutorial(step + 1);
     });
   }
 
@@ -2085,20 +2159,8 @@
       e.preventDefault(); card.click();
     });
 
-    // 控制台
-    $('consoleForm').addEventListener('submit', function (e) {
-      e.preventDefault();
-      var inp = $('consoleInput'); var v = inp.value;
-      inp.value = '';
-      execConsole(v);
-    });
-    document.querySelectorAll('.quick-chips button').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var cmd = btn.getAttribute('data-cmd') || '';
-        var inp = $('consoleInput'); if (inp) inp.value = '';
-        execConsole(cmd);
-      });
-    });
+    // 新手教程
+    $('btnTutorial').addEventListener('click', function () { SFX('click'); openTutorial(0); });
 
     // 退出按钮
     $('btnExitBattle').addEventListener('click', function (e) { e.preventDefault(); onExitBattle(); });
@@ -2130,11 +2192,12 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.0.3');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.1.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
     setInterval(checkServerStatus, 60000);
+    if (!save.tutorialSeen) setTimeout(function () { if (!modalOpen() && !battle) openTutorial(0); }, 80);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

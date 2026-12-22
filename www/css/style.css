@@ -142,14 +142,14 @@ code {
     "hero start"
     "roster start"
     "roster equip"
-    "roster console";
+    "roster tutorial";
   align-items: start;
 }
 .hero-card { grid-area: hero; }
 .roster-card { grid-area: roster; }
 .start-card { grid-area: start; }
 .equip-card { grid-area: equip; }
-.console-card { grid-area: console; }
+.tutorial-card { grid-area: tutorial; }
 .card {
   position: relative; border-radius: var(--radius); padding: 18px;
   background: linear-gradient(160deg, rgba(22, 50, 86, 0.72), rgba(8, 21, 41, 0.82));
@@ -257,33 +257,36 @@ code {
 .equip-stat-pill { font-size: 11px; color: #bfeaff; background: rgba(126, 207, 255, 0.1); border-radius: 999px; padding: 2px 8px; }
 .equip-stat-pill.up { color: #9ff5d1; background: rgba(75, 227, 168, 0.12); }
 
-/* ---------------- 控制台 ---------------- */
-.console-log {
-  height: 138px; overflow-y: auto; padding: 10px 11px; border-radius: 13px;
-  background: rgba(3, 11, 22, 0.82); border: 1px solid rgba(126, 207, 255, 0.14);
-  font-family: var(--mono); font-size: 12px; line-height: 1.62; color: #bfe2f5;
-  scrollbar-width: thin; scrollbar-color: rgba(126, 207, 255, 0.3) transparent;
+/* ---------------- 新手教程卡片 ---------------- */
+.tutorial-card {
+  background: linear-gradient(160deg, rgba(28, 66, 110, 0.78), rgba(10, 26, 50, 0.86));
+  border-color: rgba(126, 207, 255, 0.32);
 }
-.console-log::-webkit-scrollbar { width: 6px; }
-.console-log::-webkit-scrollbar-thumb { background: rgba(126, 207, 255, 0.28); border-radius: 99px; }
-.cline { white-space: pre-wrap; word-break: break-word; }
-.cline + .cline { margin-top: 4px; }
-.cline.cmd { color: #ffe3a1; }
-.cline.ok { color: #a7f0ff; }
-.cline.err { color: #ff9eab; }
-.cline.sys { color: #7fa3bd; }
-.console-form { display: flex; align-items: center; gap: 7px; margin-top: 9px; background: rgba(4, 14, 28, 0.86); border: 1px solid rgba(126, 207, 255, 0.2); border-radius: 13px; padding: 5px 6px 5px 11px; }
-.console-form:focus-within { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(126, 232, 255, 0.1); }
-.console-form .prompt { color: var(--cyan); font-family: var(--mono); font-size: 17px; font-weight: 700; }
-.console-form input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: #eaf7ff; font-family: var(--mono); font-size: 13px; padding: 7px 2px; }
-.console-form input::placeholder { color: #56758f; font-family: var(--font); font-size: 12px; }
-.quick-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.quick-chips button {
-  border: 1px solid rgba(126, 207, 255, 0.18); background: rgba(14, 36, 64, 0.65); color: #a9d8f2;
-  border-radius: 999px; padding: 4px 10px; font-size: 11px; font-family: var(--mono);
-  transition: all 0.15s ease;
+.tutorial-brief { margin: 0 0 10px; font-size: 13px; line-height: 1.7; color: #bfe2f5; }
+.tutorial-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tutorial-tags span {
+  border: 1px solid rgba(126, 207, 255, 0.22); background: rgba(14, 36, 64, 0.65); color: #a9d8f2;
+  border-radius: 999px; padding: 4px 10px; font-size: 11px;
 }
-.quick-chips button:hover { border-color: var(--cyan); color: #dff8ff; background: rgba(26, 64, 108, 0.8); }
+
+/* 教程弹窗 */
+.tut-progress { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; font-size: 12px; color: var(--cyan); letter-spacing: 0.5px; }
+.tut-dots { display: flex; gap: 5px; }
+.tut-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(126, 207, 255, 0.22); display: inline-block; }
+.tut-dot.done { background: rgba(126, 232, 255, 0.55); }
+.tut-dot.active { width: 20px; border-radius: 99px; background: var(--cyan); box-shadow: 0 0 10px rgba(126, 232, 255, 0.55); }
+.tut-step-card {
+  border-radius: 16px; padding: 16px 16px 14px;
+  background: linear-gradient(155deg, rgba(26, 60, 102, 0.72), rgba(7, 20, 38, 0.86));
+  border: 1px solid rgba(126, 207, 255, 0.22);
+}
+.tut-icon { font-size: 32px; line-height: 1; margin-bottom: 8px; }
+.tut-step-card h4 { margin: 0 0 10px; font-size: 17px; color: #f0fbff; letter-spacing: 1px; }
+.tut-body ul { margin: 0; padding-left: 18px; }
+.tut-body li { font-size: 13px; line-height: 1.75; color: #c6e4f5; margin-bottom: 6px; }
+.tut-body li:last-child { margin-bottom: 0; }
+.tut-body li b { color: #ffe3a1; }
+.tut-actions { margin-top: 12px; }
 
 /* ---------------- 页脚 ---------------- */
 .footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 18px; padding: 6px 4px 12px; font-size: 11.5px; color: var(--dim); }
@@ -504,7 +507,7 @@ code {
       "hero hero"
       "roster start"
       "roster equip"
-      "console console";
+      "tutorial tutorial";
   }
   .brand-text span { display: none; }
 }
@@ -519,7 +522,7 @@ code {
   .top-actions .btn { padding: 8px 10px; font-size: 12.5px; border-radius: 11px; }
   .home {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "hero" "roster" "start" "equip" "console";
+    grid-template-areas: "hero" "roster" "start" "equip" "tutorial";
     gap: 12px;
   }
   .card { padding: 14px; border-radius: 18px; }

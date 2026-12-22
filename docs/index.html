@@ -23,8 +23,6 @@
     </div>
     <div class="res-chips">
       <div class="chip chip-gold" title="金币"><span class="chip-ico">🪙</span><b id="chipGold">0</b></div>
-      <div class="chip chip-mat" title="材料"><span class="chip-ico">🧊</span><b id="chipMats">0</b></div>
-      <div class="chip chip-slash" title="\数"><span class="chip-label">\数</span><b id="chipSlash">0</b></div>
     </div>
     <div class="top-actions">
       <button id="btnQuickPve" class="btn btn-ghost" type="button">🏹 单机 PVE</button>
@@ -126,29 +124,21 @@
       <div id="equipStats" class="equip-stats"></div>
     </section>
 
-    <section class="card console-card">
+    <section class="card tutorial-card" id="tutorialCard">
       <div class="section-head">
-        <h3>对话框指令</h3>
-        <span class="hint">输入 <code>\</code> 查看有什么</span>
+        <h3>📖 新手教程</h3>
+        <button id="btnTutorial" class="btn btn-small btn-ice" type="button">打开教程</button>
       </div>
-      <div id="consoleLog" class="console-log"></div>
-      <form id="consoleForm" class="console-form" autocomplete="off">
-        <span class="prompt">›</span>
-        <input id="consoleInput" type="text" placeholder="输入 \ 查看指令，例如：\1 金币100 任意材料10" maxlength="120" enterkeyhint="send">
-        <button class="btn btn-small btn-primary" type="submit">发送</button>
-      </form>
-      <div class="quick-chips">
-        <button type="button" data-cmd="\">\ 有什么</button>
-        <button type="button" data-cmd="\2 任意材料10">\2 任意材料10</button>
-        <button type="button" data-cmd="\3 1">\3 1</button>
-        <button type="button" data-cmd="\1 金币100 任意材料10">\1 金币100 任意材料10</button>
+      <p class="tutorial-brief">第一次玩？6 步快速上手：操作与技能、无限出战阵容、单机/无尽模式、雪人双技能、装备背包与公共联机。</p>
+      <div class="tutorial-tags">
+        <span>🎮 操作</span><span>🧑‍🤝‍🧑 阵容 ∞</span><span>🗺️ 小局 / 大局 / 无尽</span><span>🌐 公共免费联机</span>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <span id="serverStatus" class="server-status"><i class="dot dot-wait"></i>正在检测公共联机中继…</span>
-    <span class="footer-right"><span id="footerVer">v2.0.3</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
+    <span class="footer-right"><span id="footerVer">v2.1.0</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
     <button id="btnMute" class="btn btn-mini btn-ghost" type="button" title="音效开关">🔊 音效</button>
   </footer>
 </div>
@@ -206,7 +196,6 @@
 <div id="toastRoot" class="toast-root"></div>
 
 <script src="js/core.js"></script>
-<script src="js/console.js"></script>
 <script src="js/render.js"></script>
 <script src="js/net.js"></script>
 <script src="js/config.js"></script>

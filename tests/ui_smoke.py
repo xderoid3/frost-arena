@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""雪境乱斗 v2.0 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：主页 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
+"""雪境乱斗 v2.1 前端端到端冒烟测试（Playwright + Chromium 无头）
+覆盖：新手教程 / 主页 / 阵容与扩容 / 雪人双技能 / 无尽 PVE / 公共免费中继联机 PVE + PVP
 """
 import re, sys, time
 from playwright.sync_api import sync_playwright
@@ -37,7 +37,37 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={"width": 420, "height": 900})
     page = ctx.new_page(); hook(page, "A")
     page.goto(BASE, wait_until="load")
-    page.wait_for_timeout(900)
+    page.wait_for_timeout(800)
+
+    print("== 新手教程（首次进入自动弹出）/ 对话框指令已移除 ==")
+    check(page.locator("#modalRoot").is_visible() and "新手教程" in page.locator("#modalCard").inner_text(), "首次进入自动弹出新手教程")
+    check(page.locator("#tutStepLabel").inner_text() == "第 1 / 6 步", "教程从第 1 / 6 步开始")
+    check("摇杆" in page.locator("#modalCard").inner_text() and "退出并结算" in page.locator("#modalCard").inner_text(), "教程第 1 步：操作与结算说明")
+    check(page.locator("#tutPrev").is_disabled(), "第 1 步「上一步」禁用")
+    check(page.locator("#consoleInput").count() == 0 and page.locator("#consoleLog").count() == 0 and page.locator("#consoleForm").count() == 0, "对话框输入/日志/表单已移除")
+    check(page.locator("#chipMats").count() == 0 and page.locator("#chipSlash").count() == 0, "材料与 \\数资源入口已移除")
+    check(page.locator(".quick-chips").count() == 0, "指令快捷按钮已移除")
+    page.click("#tutNext"); page.wait_for_timeout(150)
+    check(page.locator("#tutStepLabel").inner_text() == "第 2 / 6 步" and "上限 ∞" in page.locator("#modalCard").inner_text() and "上阵 +1" in page.locator("#modalCard").inner_text(), "教程第 2 步：无限阵容 / 重复上阵 / 每次 +100")
+    page.click("#tutNext"); page.wait_for_timeout(150)
+    check("无尽·高局" in page.locator("#modalCard").inner_text() and "20 小兵" in page.locator("#modalCard").inner_text() and "无尽" in page.locator("#modalCard").inner_text(), "教程第 3 步：小局/大局/无尽模式与奖励")
+    page.click("#tutNext"); page.wait_for_timeout(150)
+    check("雪球狂砸" in page.locator("#modalCard").inner_text() and "5 秒" in page.locator("#modalCard").inner_text() and "极寒暴雪" in page.locator("#modalCard").inner_text(), "教程第 4 步：雪人双技能")
+    page.click("#tutNext"); page.wait_for_timeout(150)
+    check("装备" in page.locator("#modalCard").inner_text() and "BOSS" in page.locator("#modalCard").inner_text(), "教程第 5 步：BOSS 装备与背包")
+    page.click("#tutNext"); page.wait_for_timeout(150)
+    check("公共免费" in page.locator("#modalCard").inner_text() and "1v1" in page.locator("#modalCard").inner_text() and "3 杀" in page.locator("#modalCard").inner_text(), "教程第 6 步：公共免费联机 PVE / PVP")
+    check("开始冒险" in page.locator("#tutNext").inner_text(), "最后一步按钮为「开始冒险」")
+    page.click("#tutNext"); page.wait_for_timeout(350)
+    check(not page.locator("#modalRoot").is_visible(), "完成教程后弹窗关闭")
+    check(page.locator("#tutorialCard").is_visible() and page.locator("#btnTutorial").is_visible(), "主页显示新手教程卡片与打开按钮")
+    page.click("#btnTutorial"); page.wait_for_timeout(150)
+    check(page.locator("#tutStepLabel").inner_text() == "第 1 / 6 步", "可随时从主页重新打开教程（回到第 1 步）")
+    page.click("#modalCard [data-modal-close]"); page.wait_for_timeout(150)
+    check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
+    page.reload(wait_until="load"); page.wait_for_timeout(700)
+    check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.1.0", "页脚版本 v2.1.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 4, "首页角色卡 = 4（弓箭手/剑士/前锋/雪人）")
@@ -51,19 +81,12 @@ with sync_playwright() as p:
     check("无尽" in page.locator("#startModeLabel").inner_text(), "开始按钮默认显示 无尽·高局")
     check(page.locator("#heroSkill2Box").is_visible() is False, "弓箭手无第二技能，技能2 隐藏")
 
-    print("== 对话框指令 ==")
-    def cmd(s):
-        page.fill("#consoleInput", s); page.click("#consoleForm button[type=submit]"); page.wait_for_timeout(140)
-    cmd("\\3 2")
-    check(page.locator("#chipSlash").inner_text() == "2", "\\3 2 → \\数 2")
-    cmd("\\2 任意材料10")
-    check(page.locator("#chipMats").inner_text() == "10", "\\2 任意材料10 → 材料 10")
-    cmd("\\1 金币100 任意材料10")
-    check(page.locator("#roster .char-card").count() == 5, "\\1 金币100 任意材料10 → 新增自定义角色卡")
-    cmd("\\")
-    check("可用指令" in page.locator("#consoleLog").inner_text(), "\\ 输出帮助（有什么）")
-    cmd("\\2 金币100")
-    check(page.locator("#chipGold").inner_text() == "100", "\\2 金币100 → 金币 100")
+    print("== 存档准备金币（通过 localStorage，无对话框指令）==")
+    def set_gold(n):
+        page.evaluate("(n) => { const k='frost_arena_save_v1'; const s=JSON.parse(localStorage.getItem(k)||'{}'); s.gold=n; localStorage.setItem(k, JSON.stringify(s)); }", n)
+        page.reload(wait_until="load"); page.wait_for_timeout(650)
+    set_gold(100)
+    check(page.locator("#chipGold").inner_text() == "100", "准备金币 100（雪人解锁用）")
 
     print("== 解锁雪人 / 雪人双技能 ==")
     page.click('#roster .char-card[data-id="snowman"] .char-unlock-btn')
@@ -80,7 +103,7 @@ with sync_playwright() as p:
     check("阵容已满" in page.locator("#toastRoot").inner_text(), "容量满 2/2 时上阵第 3 人被拦截")
     page.click("#btnExpandLineup"); page.wait_for_timeout(200)
     check("金币不足" in page.locator("#toastRoot").inner_text(), "金币不足时扩容被拦截（需 100 金币）")
-    cmd("\\2 金币1000")
+    set_gold(1000)
     check("需 100 金币" in page.locator("#btnExpandLineup").inner_text() and "上限 ∞" in page.locator("#btnExpandLineup").inner_text(), "首次扩容报价 100 金币，标注上限 ∞")
     page.click("#btnExpandLineup"); page.wait_for_timeout(250)
     check(page.locator("#lineupCount").inner_text() == "2/3", "第 1 次扩容：容量 2 → 3")
@@ -176,6 +199,8 @@ with sync_playwright() as p:
     ctx2 = browser.new_context(viewport={"width": 420, "height": 900})
     page2 = ctx2.new_page(); hook(page2, "B")
     page2.goto(BASE, wait_until="load"); page2.wait_for_timeout(800)
+    if page2.locator("#modalRoot").is_visible():
+        page2.click("#modalCard [data-modal-close]"); page2.wait_for_timeout(200)
 
     page.click("#btnPvpMatch"); page.wait_for_timeout(280)
     check("匹配 PVP" in page.locator("#modalCard").inner_text(), "PVP 匹配弹窗")
