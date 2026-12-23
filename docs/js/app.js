@@ -1190,7 +1190,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.13.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.13.1');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -2558,7 +2558,7 @@
       icon: '🎮',
       title: '操作与目标',
       html: '<ul>' +
-        '<li>手机：拖动左下摇杆移动，角色会自动瞄准普攻；右下按钮释放技能。</li>' +
+        '<li>手机：拖动左下摇杆移动，也可以直接拖动左侧屏幕移动（摇杆被挡住也能走），角色会自动瞄准普攻；右下按钮释放技能。</li>' +
         '<li>电脑：WASD / 方向键移动，空格或 J 放技能 1，Q 或 E 放技能 2。</li>' +
         '<li>单机 PVE 里阵亡，或点「退出并结算」主动离开，都会按当前击杀与进度结算奖励，不会白打。</li>' +
         '<li>战斗界面右上角「⏩」按钮循环切换 <b>1× → 2× → 3× → 4× → 5× → 1×</b>；单机与联机对局内都能用，联机时全房间速度同步。</li>' +
@@ -3147,6 +3147,39 @@
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
     el.addEventListener('lostpointercapture', end);
+
+    // 兜底移动：直接拖左侧屏幕也能走（摇杆被系统字体放大/注音挤到屏幕外时依然能移动）
+    var cv = $('gameCanvas');
+    if (!cv) return;
+    var oX = 0, oY = 0, cMax = 52, cActive = false;
+    cv.addEventListener('pointerdown', function (e) {
+      if (!battle || battle.paused || battle.finished) return;
+      if (joy.active) return;
+      if (e.clientX > (window.innerWidth || 1) * 0.58) return;   // 右半屏留给技能键
+      if (e.clientY < (window.innerHeight || 1) * 0.26) return;  // 顶部 HUD 区域不接管
+      cActive = true; joy.active = true; joy.id = e.pointerId;
+      oX = e.clientX; oY = e.clientY;
+      cMax = Math.max(40, Math.min(window.innerWidth || 360, window.innerHeight || 640) * 0.1);
+      joy.x = 0; joy.y = 0;
+      try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!cActive || !joy.active || e.pointerId !== joy.id) return;
+      e.preventDefault();
+      var dx = e.clientX - oX, dy = e.clientY - oY, d = Math.hypot(dx, dy);
+      var dead = cMax * 0.16;
+      if (d <= dead) { joy.x = 0; joy.y = 0; return; }
+      var k = Math.min(1, (d - dead) / (cMax - dead));
+      joy.x = dx / d * k; joy.y = dy / d * k;
+    });
+    function cEnd(e) {
+      if (!cActive) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== joy.id) return;
+      cActive = false; joy.active = false; joy.id = null; joy.x = 0; joy.y = 0;
+    }
+    cv.addEventListener('pointerup', cEnd);
+    cv.addEventListener('pointercancel', cEnd);
+    cv.addEventListener('lostpointercapture', cEnd);
   }
 
   function init() {
@@ -3239,7 +3272,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.13.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.13.1');
     renderHome();
     initAccount();
     startHomeAnim();

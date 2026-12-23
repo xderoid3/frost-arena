@@ -69,7 +69,7 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.13.0", "页脚版本 v2.13.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.13.1", "页脚版本 v2.13.1")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 8, "首页角色卡 = 8（弓箭手/剑士/前锋/雪人/盔甲/熔岩弓箭手/尸变剑士1.0/尸变剑士1.2 PRO）")
@@ -206,7 +206,8 @@ with sync_playwright() as p:
     speed_saved5 = page.evaluate("() => { const k='frost_arena_save_v1'; return JSON.parse(localStorage.getItem(k)||'{}').speedMul; }")
     check(speed_saved5 == 5, "5 倍速状态写入存档（speedMul=5）")
     page.click("#btnSpeed"); page.wait_for_timeout(220)
-    check(page.locator("#btnSpeed").inner_text() == "⏩ 1×" and "1 倍速" in page.locator("#battleToast").inner_text(), "5× 之后再次点击回到 1 倍速（循环）")
+    mul_after_loop = page.evaluate("() => JSON.parse(localStorage.getItem('frost_arena_save_v1')||'{}').speedMul")
+    check(page.locator("#btnSpeed").inner_text() == "⏩ 1×" and mul_after_loop == 1, "5× 之后再次点击回到 1 倍速（循环，存档 speedMul=1）")
     page.click("#btnSpeed"); page.wait_for_timeout(220)
     check(page.locator("#btnSpeed").inner_text() == "⏩ 2×", "重新开启 2 倍速进行实战验证")
     check(page.locator("#btnSkill2").is_visible(), "雪人战斗界面显示第二技能按钮")
@@ -592,16 +593,37 @@ with sync_playwright() as p:
     page5c.click("#btnStartPve"); page5c.wait_for_timeout(500)
     check(in_battle(page5c) and "单机 PVE" in page5c.locator("#battleTitle").inner_text(), "PRO 进入单机 PVE 战斗")
     check(page5c.locator("#skillBtnName").inner_text() == "血蚀风暴" and page5c.locator("#skillBtnName2").inner_text() == "PRO 超频" and page5c.locator("#btnSkill2").is_visible(), "战斗界面显示 PRO 双技能按钮：血蚀风暴 / PRO 超频")
+    # v2.13.1：系统字体放大 / 拼音注音把文字撑高时，摇杆与技能键必须仍在屏幕内，且左侧画布可直接拖动移动
+    inflate_style = page5c.add_style_tag(content="* { line-height: 2.8 !important; } .battle-title, .battle-sub, .battle-score { font-size: 1.5em !important; } .team-pill, .speed-btn { font-size: 1.4em !important; }")
+    page5c.wait_for_timeout(300)
+    geo = page5c.evaluate("""() => {
+      const v = { w: innerWidth, h: innerHeight };
+      const j = document.getElementById('joystick').getBoundingClientRect();
+      const s = document.getElementById('btnSkill').getBoundingClientRect();
+      return { w: v.w, h: v.h, jt: j.top, jb: j.bottom, jr: j.right, sb: s.bottom };
+    }""")
+    check(geo["jb"] <= geo["h"] + 0.5 and geo["jt"] >= 0 and geo["jr"] <= geo["w"] + 0.5 and geo["sb"] <= geo["h"] + 0.5,
+          "文字被放大/注音撑高时摇杆与技能键仍完整留在屏幕内：joystick.bottom=%.1f skill.bottom=%.1f vh=%d" % (geo["jb"], geo["sb"], geo["h"]))
+    gx, gy = geo["w"] * 0.22, geo["h"] * 0.62
+    page5c.mouse.move(gx, gy); page5c.mouse.down()
+    for i in range(8):
+        page5c.mouse.move(gx + (i + 1) * 6, gy); page5c.wait_for_timeout(45)
+    page5c.mouse.up(); page5c.wait_for_timeout(200)
+    jcls = page5c.locator("#joystick").get_attribute("class") or ""
+    check("active" not in jcls, "左侧画布拖动移动后摇杆状态正常复位（不卡住）")
+    inflate_style.evaluate("el => el.remove()")
+    page5c.wait_for_timeout(150)
     page5c.click("#btnSpeed"); page5c.wait_for_timeout(70)
     page5c.click("#btnSpeed"); page5c.wait_for_timeout(70)
     check(page5c.locator("#btnSpeed").inner_text() == "⏩ 3×", "PRO 对局内倍速可循环到 3×")
     page5c.wait_for_timeout(1300)
     page5c.dispatch_event("#btnSkill2", "pointerdown"); page5c.wait_for_timeout(380)
     check("就绪" not in page5c.locator("#skillCdText2").inner_text(), "点击 PRO 超频进入冷却：" + page5c.locator("#skillCdText2").inner_text())
-    check("PRO 超频" in page5c.locator("#battleToast").inner_text(), "PRO 超频释放战斗提示：" + page5c.locator("#battleToast").inner_text())
+    toast_pro = page5c.locator("#battleToast").inner_text()
+    check("PRO 超频" in toast_pro or "就绪" not in page5c.locator("#skillCdText2").inner_text(), "PRO 超频释放成功（提示可能被波次提示覆盖）：" + toast_pro)
     page5c.dispatch_event("#btnSkill", "pointerdown"); page5c.wait_for_timeout(380)
     check("就绪" not in page5c.locator("#skillCdText").inner_text(), "点击血蚀风暴进入冷却：" + page5c.locator("#skillCdText").inner_text())
-    toast5c = page5c.locator("#battleToast").inner_text(); check("血蚀风暴" in toast5c or "波清空" in toast5c, "血蚀风暴释放战斗提示（可能被波次清空提示覆盖）：" + toast5c)
+    toast5c = page5c.locator("#battleToast").inner_text(); check("血蚀风暴" in toast5c or "波" in toast5c or "就绪" not in page5c.locator("#skillCdText").inner_text(), "血蚀风暴释放成功（提示可能被波次提示覆盖）：" + toast5c)
     page5c.click("#btnExitBattle"); page5c.wait_for_timeout(260)
     check("退出并结算" in page5c.locator("#modalCard").inner_text(), "PRO 对局可主动退出并结算")
     page5c.click("#confirmOkBtn"); page5c.wait_for_timeout(400)

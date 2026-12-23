@@ -1,6 +1,7 @@
 /* ============================================================
  * 雪境乱斗 · Frost Arena — 界面样式
  * ============================================================ */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 :root {
   --bg0: #050d1a;
   --bg1: #0a1a30;
@@ -338,7 +339,9 @@ code {
   display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
   padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 18px;
   background: linear-gradient(180deg, rgba(4, 12, 24, 0.88), rgba(4, 12, 24, 0.45) 60%, transparent);
+  flex: 0 0 auto; max-height: 42vh; overflow: hidden;
 }
+.battle-top > .btn { flex: 0 1 auto; min-width: 0; max-width: 44vw; overflow: hidden; text-overflow: ellipsis; }
 .battle-center { flex: 1; min-width: 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .battle-title { font-size: 15px; font-weight: 800; letter-spacing: 1.2px; color: #ecfaff; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7); }
 .battle-sub { font-size: 12px; color: #a9d4ee; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
@@ -346,7 +349,7 @@ code {
 .boss-name { display: flex; justify-content: space-between; font-size: 11px; color: #ffd4c2; margin-bottom: 3px; text-shadow: 0 1px 6px #000; letter-spacing: 0.5px; }
 .boss-bar .bar { height: 10px; border-radius: 99px; background: rgba(4, 12, 24, 0.85); border: 1px solid rgba(255, 150, 120, 0.5); overflow: hidden; }
 .boss-bar .bar i { display: block; height: 100%; width: 100%; border-radius: 99px; background: linear-gradient(90deg, #ffb36b, #ff5a6e); box-shadow: 0 0 12px rgba(255, 110, 100, 0.7); transition: width 0.15s linear; }
-.team-strip { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 4px; }
+.team-strip { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 4px; max-height: 56px; overflow: hidden; }
 .team-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; padding: 2px 8px; border-radius: 999px; background: rgba(5, 16, 30, 0.72); border: 1px solid rgba(126, 207, 255, 0.22); color: #c7e9ff; }
 .team-pill.me { border-color: rgba(75, 227, 168, 0.55); color: #a6f7d8; }
 .team-pill.opp { border-color: rgba(255, 122, 138, 0.5); color: #ffc0c8; }
@@ -384,10 +387,12 @@ code {
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5); pointer-events: none;
 }
 .battle-controls {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3;
   display: flex; justify-content: space-between; align-items: flex-end; gap: 14px;
   padding: 0 calc(18px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px));
-  margin-top: auto;
+  margin-top: 0; pointer-events: none;
 }
+.battle-controls > * { pointer-events: auto; }
 .joystick {
   position: relative; width: 128px; height: 128px; border-radius: 50%; touch-action: none; user-select: none;
   background: radial-gradient(circle at 50% 45%, rgba(40, 96, 150, 0.36), rgba(5, 16, 32, 0.55) 72%);
