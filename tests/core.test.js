@@ -23,7 +23,7 @@ function runSim(sim, maxT, step, onTick) {
 
 console.log('== 角色与配置 ==');
 test('角色表：免费 弓箭手/剑士/前锋，雪人/盔甲/熔岩弓箭手为解锁角色', () => {
-  assert.deepStrictEqual(Core.CHAR_ORDER, ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava']);
+  assert.deepStrictEqual(Core.CHAR_ORDER, ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie']);
   assert.strictEqual(Core.CHARACTERS.archer.name, '弓箭手');
   assert.strictEqual(Core.CHARACTERS.swordsman.name, '剑士');
   assert.strictEqual(Core.CHARACTERS.vanguard.name, '前锋');
@@ -41,6 +41,12 @@ test('角色表：免费 弓箭手/剑士/前锋，雪人/盔甲/熔岩弓箭手
   assert.strictEqual(Core.CHARACTERS.lava.skillName, '熔岩箭雨');
   assert.strictEqual(Core.CHARACTERS.lava.skill2Name, '熔岩爆裂');
   assert.ok(Core.CHARACTERS.lava.range >= 280 && Core.CHARACTERS.lava.skillCd > 0 && Core.CHARACTERS.lava.skill2Cd > 0);
+  assert.strictEqual(Core.CHARACTERS.zombie.name, '尸变剑士1.0 ASD 研究体');
+  assert.strictEqual(Core.CHARACTERS.zombie.free, false);
+  assert.strictEqual(Core.CHARACTERS.zombie.role, '近战');
+  assert.strictEqual(Core.CHARACTERS.zombie.skillName, '腐化回旋斩');
+  assert.strictEqual(Core.CHARACTERS.zombie.skill2Name, 'ASD 暴走');
+  assert.ok(Core.CHARACTERS.zombie.skillCd > 0 && Core.CHARACTERS.zombie.skill2Cd > 0);
 });
 test('小局 = 5 波 × 2 = 10 小兵、无 BOSS', () => {
   const c = Core.sanitizePveConfig({ id: 'small' });
@@ -52,10 +58,13 @@ test('大局 = 5 波 × 4 = 20 小兵、5 波一 BOSS', () => {
   assert.strictEqual(c.waves * c.perWave, 20);
   assert.strictEqual(c.bossEvery, 5);
 });
-test('材料系统已开启：BOSS 25% 概率掉落「装甲」×1', () => {
+test('材料系统已开启：BOSS 25% 掉「装甲」×1、45% 掉「黑暗半固体」×1（独立判定）', () => {
   assert.strictEqual(Core.MATERIALS_ENABLED, true);
-  assert.deepStrictEqual(Core.MATERIAL_DROP_POOL, ['装甲']);
-  assert.strictEqual(Core.MATERIAL_DROP_CHANCE, 0.25);
+  assert.deepStrictEqual(Core.MATERIAL_DROP_RULES, [
+    { material: '装甲', chance: 0.25 },
+    { material: '黑暗半固体', chance: 0.45 }
+  ]);
+  assert.deepStrictEqual(Core.MATERIAL_DROP_POOL, ['装甲', '黑暗半固体']);
 });
 
 console.log('== BOSS挑战 ==');
@@ -194,16 +203,20 @@ test('大局刷 20 小兵 + 1 BOSS；BOSS 必掉 1 件装备，材料按 25% 判
   assert.ok(Core.RARITIES[sim.drops[0].equip.rarity]);
   assert.strictEqual(events.filter(e => e.type === 'drop').length, 1);
   const matEvs = events.filter(e => e.type === 'materialDrop');
-  assert.ok(matEvs.length <= 1, '1 只 BOSS 最多掉 1 个材料');
-  if (matEvs.length) assert.strictEqual(matEvs[0].material, '装甲');
+  assert.ok(matEvs.length <= 2, '1 只 BOSS 最多独立掉 2 个材料（装甲 + 黑暗半固体）');
+  matEvs.forEach(e => assert.ok(['装甲', '黑暗半固体'].includes(e.material), '材料必须在掉落表内'));
   const rew = sim.settlePve('local', 1);
   assert.strictEqual(rew.gold, 20);
   assert.strictEqual(rew.equips.length, 1);
   assert.strictEqual(rew.equips[0].tplId, sim.drops[0].equip.tplId);
-  if (matEvs.length) assert.deepStrictEqual(rew.materials, [{ material: '装甲', amount: 1 }]);
-  else assert.deepStrictEqual(rew.materials, []);
+  const expectedMats = [];
+  matEvs.forEach(e => {
+    const found = expectedMats.find(x => x.material === e.material);
+    if (found) found.amount += 1; else expectedMats.push({ material: e.material, amount: 1 });
+  });
+  assert.deepStrictEqual(rew.materials, expectedMats);
 });
-test('BOSS 材料掉落判定：rng<0.25 掉「装甲」×1，否则不掉；整队结算合并、其他队伍不拿', () => {
+test('BOSS 材料掉落判定：装甲 25% / 黑暗半固体 45% 独立判定、可同时掉落；整队结算合并、其他队伍不拿', () => {
   const players = [
     { id: 'local', charId: 'archer', owner: 'local' },
     { id: 'a1', charId: 'armor', owner: 'local', companion: true, ai: true },
@@ -212,19 +225,37 @@ test('BOSS 材料掉落判定：rng<0.25 掉「装甲」×1，否则不掉；整
   const sim = makePveSim({ id: 'big' }, { seed: 50, players });
   sim.drainEvents();
   const boss = { x: 100, y: 100 };
-  sim.rng = () => 0.9; // 0.9 >= 0.25，不触发材料掉落
+  sim.rng = () => 0.9; // 0.9 >= 0.45，两者都不掉
   sim._bossLoot(boss, sim.players[0]);
-  assert.strictEqual(sim.materialsDropped.length, 0, 'rng=0.9 不应掉材料');
-  sim.rng = () => 0.1; // 0.1 < 0.25，触发掉材料
+  assert.strictEqual(sim.materialsDropped.length, 0, 'rng=0.9 不应掉任何材料');
+  sim.drainEvents();
+  sim.rng = () => 0.3; // 0.25 <= 0.3 < 0.45：只掉黑暗半固体
   sim._bossLoot(boss, sim.players[0]);
-  assert.strictEqual(sim.materialsDropped.length, 1, 'rng=0.1 应掉 1 个材料');
-  assert.deepStrictEqual(sim.materialsDropped[0], { ownerId: 'local', material: '装甲', amount: 1 });
-  const evs = sim.drainEvents();
-  assert.ok(evs.some(e => e.type === 'materialDrop' && e.ownerId === 'local' && e.material === '装甲' && e.amount === 1));
-  assert.deepStrictEqual(sim.settlePve('local', 0.2).materials, [{ material: '装甲', amount: 1 }], '联机 ×0.2 不缩减材料');
+  assert.strictEqual(sim.materialsDropped.length, 1, 'rng=0.3 应只掉 1 个材料');
+  assert.deepStrictEqual(sim.materialsDropped[0], { ownerId: 'local', material: '黑暗半固体', amount: 1 });
+  let evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'materialDrop' && e.ownerId === 'local' && e.material === '黑暗半固体' && e.amount === 1));
+  assert.ok(!evs.some(e => e.type === 'materialDrop' && e.material === '装甲'), 'rng=0.3 不应掉装甲');
+  sim.materialsDropped.length = 0;
+  sim.rng = () => 0.1; // 0.1 < 0.25 < 0.45：两者同时掉
+  sim._bossLoot(boss, sim.players[0]);
+  assert.strictEqual(sim.materialsDropped.length, 2, 'rng=0.1 应同时掉 2 个材料');
+  assert.deepStrictEqual(sim.materialsDropped, [
+    { ownerId: 'local', material: '装甲', amount: 1 },
+    { ownerId: 'local', material: '黑暗半固体', amount: 1 }
+  ]);
+  evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'materialDrop' && e.material === '装甲' && e.amount === 1));
+  assert.ok(evs.some(e => e.type === 'materialDrop' && e.material === '黑暗半固体' && e.amount === 1));
+  assert.deepStrictEqual(sim.settlePve('local', 0.2).materials, [
+    { material: '装甲', amount: 1 }, { material: '黑暗半固体', amount: 1 }
+  ], '联机 ×0.2 不缩减材料');
   assert.deepStrictEqual(sim.settlePve('other', 1).materials, [], '其他玩家不应拿到归属 local 的材料');
   sim.materialsDropped.push({ ownerId: 'a1', material: '装甲', amount: 1 });
-  assert.deepStrictEqual(sim.settlePve(['local', 'a1'], 1).materials, [{ material: '装甲', amount: 2 }], '整队结算应汇总主战与队友材料');
+  sim.materialsDropped.push({ ownerId: 'a1', material: '黑暗半固体', amount: 1 });
+  assert.deepStrictEqual(sim.settlePve(['local', 'a1'], 1).materials, [
+    { material: '装甲', amount: 2 }, { material: '黑暗半固体', amount: 2 }
+  ], '整队结算应汇总主战与队友材料');
 });
 test('BOSS 必掉装备、且装备随机品质覆盖合法表', () => {
   const ids = new Set();
@@ -617,6 +648,67 @@ test('阵容上限 ∞：12 名角色（含重复角色）自动换行出生、�
   // 重复角色也能正常跑数帧
   for (let i = 0; i < 15 && sim.status === 'running'; i++) { sim.update(1 / 30); sim.drainEvents(); }
   assert.ok(sim.players.length === 12);
+});
+
+console.log('== v2.11 新角色：尸变剑士1.0 ASD 研究体 ==');
+test('尸变剑士技能1「腐化回旋斩」：360° 暗蚀伤害、减速 2 秒、吸血 25%、独立冷却', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 61, charId: 'zombie' });
+  const p = sim.players[0];
+  const enemy = sim.enemies[0];
+  assert.strictEqual(p.charId, 'zombie');
+  assert.strictEqual(p.rageTimer, 0);
+  p.atkTimer = 99; // 禁用普攻
+  p.hp = 60; p.maxHp = 152;
+  enemy.x = p.x + 72; enemy.y = p.y; enemy.hp = 500; enemy.maxHp = 500;
+  const hp0 = enemy.hp;
+  sim.setInput('local', { mx: 0, my: 0, skill: true });
+  sim.update(1 / 30);
+  const evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.charId === 'zombie' && e.name === '腐化回旋斩'), '应释放腐化回旋斩');
+  assert.ok(evs.some(e => e.type === 'aoe' && e.kind === 'zombieWhirl' && e.radius === 126), '应有半径 126 的暗蚀回旋斩特效');
+  assert.ok(hp0 - enemy.hp >= 40, '范围内敌人应受到约 46 点伤害，实际 ' + (hp0 - enemy.hp));
+  assert.ok(enemy.slowTimer > 1.8 && Math.abs(enemy.slowMul - 0.4) < 1e-9, '命中敌人应减速 2 秒（减速 60%）');
+  assert.ok(evs.some(e => e.type === 'heal' && e.id === 'local' && e.amount > 0), '造成伤害应触发吸血回复事件');
+  assert.ok(p.hp > 60, '吸血应回复生命，当前 ' + p.hp);
+  assert.ok(p.skillTimer > 7, '腐化回旋斩应进入冷却');
+  assert.strictEqual(p.skill2Timer, 0, '技能1不应占用技能2冷却');
+});
+test('尸变剑士技能2「ASD 暴走」：6 秒移速 +30%、攻速 +35%、普攻吸血 20%、立即回血 12%，快照同步', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 62, charId: 'zombie' });
+  const p = sim.players[0];
+  const enemy = sim.enemies[0];
+  p.hp = 1000; p.maxHp = 2000; p.atkTimer = 99;
+  enemy.hp = 100000; enemy.maxHp = 100000;
+  sim.setInput('local', { mx: 0, my: 0, skill2: true });
+  sim.update(1 / 30);
+  let evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.charId === 'zombie' && e.name === 'ASD 暴走'), '应释放 ASD 暴走');
+  assert.ok(evs.some(e => e.type === 'rage' && e.id === 'local'), '应有暴走状态事件');
+  assert.ok(evs.some(e => e.type === 'heal' && e.amount >= 240), '暴走应立即回复 12% 最大生命（240）');
+  assert.ok(p.rageTimer > 5.8, '暴走应持续约 6 秒');
+  assert.ok(p.skill2Timer > 13, 'ASD 暴走应进入独立冷却');
+  assert.strictEqual(p.skillTimer, 0, '技能2不应占用技能1冷却');
+  assert.ok(sim.snapshot(false).players[0].rageTimer > 5.8, '快照应同步暴走剩余时间');
+  // 暴走移速：+30%
+  const x0 = p.x;
+  sim.setInput('local', { mx: 1, my: 0 });
+  sim._updatePlayers(0.1);
+  const moved = p.x - x0;
+  assert.ok(moved > 190 * 1.2 * 0.1, '暴走移速应明显高于基础移速，实际移动 ' + moved.toFixed(1));
+  // 暴走普攻：攻速 +35% 且吸血 20%
+  p.x = enemy.x - 70; p.y = enemy.y; p.facing = 0; p.atkTimer = 0; p.hp = 1000; p.maxHp = 2000;
+  enemy.slowTimer = 0;
+  const ehp0 = enemy.hp, php0 = p.hp;
+  sim._doBasicAttack(p, 0);
+  assert.ok(Math.abs(p.atkTimer - p.atkCd / 1.35) < 1e-6, '暴走普攻冷却应为基础冷却 / 1.35');
+  assert.ok(enemy.hp < ehp0, '暴走普攻应命中敌人');
+  assert.ok(p.hp > php0, '暴走普攻应吸取 20% 伤害回血');
+  evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'heal' && e.amount > 0), '暴走普攻吸血应有回复事件');
+  // 6 秒后暴走结束
+  p.hp = 100000; p.maxHp = 100000; p.x = 450; p.y = 300; enemy.x = 900; enemy.y = 800; enemy.hp = 100000;
+  for (let i = 0; i < 190; i++) { sim.update(1 / 30); sim.drainEvents(); }
+  assert.strictEqual(p.rageTimer, 0, '6 秒后暴走应结束');
 });
 
 console.log('\n通过 ' + passed + ' 项测试');

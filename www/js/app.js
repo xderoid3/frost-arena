@@ -10,7 +10,7 @@
   var SAVE_KEY = 'frost_arena_save_v1';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
   var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
-  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava'];
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie'];
   var BOSS_RUSH_DAILY_LIMIT = 3;
   function todayKey(d) {
     d = d || new Date();
@@ -35,7 +35,7 @@
       return {
         id: id, name: c.name, archetype: id, builtin: true,
         unlocked: (profile.unlocked || []).indexOf(id) >= 0,
-        cost: id === 'snowman' ? { gold: 100, materials: {} } : (id === 'armor' ? { gold: 125, materials: { '装甲': 1 } } : (id === 'lava' ? { gold: 150, materials: {} } : null))
+        cost: id === 'snowman' ? { gold: 100, materials: {} } : (id === 'armor' ? { gold: 125, materials: { '装甲': 1 } } : (id === 'lava' ? { gold: 150, materials: {} } : (id === 'zombie' ? { gold: 450, materials: { '黑暗半固体': 1 } } : null)))
       };
     });
     (profile.customChars || []).forEach(function (cc) {
@@ -456,6 +456,8 @@
     $('chipGold').textContent = save.gold;
     var cm = $('chipMat');
     if (cm) cm.textContent = '装甲 ' + (((save.materials || {})['装甲']) || 0);
+    var cd = $('chipDark');
+    if (cd) cd.textContent = '黑暗半固体 ' + (((save.materials || {})['黑暗半固体']) || 0);
   }
   function renderHero() {
     var sel = ensureSelection(); var c = sel.char; var st = statsFor(sel.archetype);
@@ -513,7 +515,7 @@
       var inLine = lineCount > 0;
       var actionHtml;
       if (locked) {
-        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : (r.id === 'armor' ? '125 金币 + 装甲×1 解锁' : (r.id === 'lava' ? '150 金币解锁' : '解锁角色'))) + '</button></div>';
+        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : (r.id === 'armor' ? '125 金币 + 装甲×1 解锁' : (r.id === 'lava' ? '150 金币解锁' : (r.id === 'zombie' ? '450 金币 + 黑暗半固体×1 解锁' : '解锁角色')))) + '</button></div>';
       } else {
         actionHtml = '<div class="char-action"><div class="char-action-row"><span class="char-lineup-tag">' + (isMain ? ('⭐ 主战' + (lineCount > 1 ? ' ×' + lineCount : '')) : (inLine ? '✅ 已上阵 ×' + lineCount : '未上阵')) + '</span>' +
           '<button class="btn btn-small btn-ice char-lineup-btn" data-lineup="' + esc(r.id) + '" type="button" title="再上阵一名（可重复，直到阵容上限）">上阵 +1</button></div></div>';
@@ -780,7 +782,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.10.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.11.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -824,6 +826,7 @@
       else if (ev.type === 'materialDrop') { battleToast('🧩 材料掉落：' + (ev.material || '装甲') + ' ×' + (ev.amount || 1), 'gold', 2300); SFX('coin'); }
       else if (ev.type === 'shield') { battleToast('🛡 护盾展开 · 5 秒内减伤 75%', '', 1500); SFX('skill'); }
       else if (ev.type === 'skill' && ev.charId === 'lava') { battleToast('🔥 ' + (ev.name || '熔岩技能') + '！', '', 1400); SFX('skill'); }
+      else if (ev.type === 'skill' && ev.charId === 'zombie') { battleToast('🧪 ' + (ev.name || '暗蚀技能') + '！', '', 1400); SFX('skill'); }
       else if (ev.type === 'pvpKill') {
         if (ev.killer === b.myId) { battleToast('你击败了对手！', 'gold', 1300); SFX('coin'); }
         else if (ev.victim === b.myId) { battleToast('你被击败了，即将复活…', 'warn', 1500); SFX('hit'); }
@@ -1841,6 +1844,8 @@
       var cls = p.id === b.myId ? 'me' : (isPvp ? 'opp' : (sameTeam ? 'me' : 'opp'));
       if (!p.alive) cls += ' dead';
       var nm = p.id === b.myId ? '你' : p.name;
+      // 队伍条空间有限：长名角色使用简短显示名（完整名称仍显示在角色卡 / 英雄预览）
+      if (nm && nm.indexOf('尸变剑士') === 0) nm = '尸变剑士';
       return '<span class="team-pill ' + cls + '">' + esc(nm) + ' ' + p.hp + '/' + p.maxHp + '</span>';
     }).join('');
     if (teamHtml !== b._teamHtml) { b._teamHtml = teamHtml; b.dom.team.innerHTML = teamHtml; }
@@ -2023,10 +2028,13 @@
     var matHtml;
     if (mats.length) {
       matHtml = mats.map(function (mm) {
-        return '<div class="reward-item"><span class="reward-val" style="color:#9fe8ff">+' + (mm.amount || 1) + ' ' + esc(mm.material || '装甲') + '</span><span style="font-size:11.5px;color:var(--muted)">已放入材料，可用于解锁「盔甲」</span></div>';
+        var mname = mm.material || '装甲';
+        var hint = mname === '黑暗半固体' ? '已放入材料，可用于解锁「尸变剑士1.0 ASD 研究体」' : '已放入材料，可用于解锁「盔甲」';
+        var mcol = mname === '黑暗半固体' ? '#c7a6ff' : '#9fe8ff';
+        return '<div class="reward-item"><span class="reward-val" style="color:' + mcol + '">+' + (mm.amount || 1) + ' ' + esc(mname) + '</span><span style="font-size:11.5px;color:var(--muted)">' + hint + '</span></div>';
       }).join('');
     } else {
-      matHtml = '<span class="reward-val dim">' + ((reward.bossKills || 0) > 0 ? '本局 BOSS 未掉落（25% 概率掉「装甲」×1）' : '未击败 BOSS，无材料掉落') + '</span>';
+      matHtml = '<span class="reward-val dim">' + ((reward.bossKills || 0) > 0 ? '本局 BOSS 未掉落（装甲 25% / 黑暗半固体 45%）' : '未击败 BOSS，无材料掉落') + '</span>';
     }
     var auto = (o.newItems && o.newItems.length) ? '<p class="settle-note">新装备已放入背包，若评分更高已自动装备（可在主页「背包与装备」切换）。</p>' : '';
     var html =
@@ -2039,7 +2047,7 @@
       '<div class="settle-rewards">' +
         '<div class="reward-row"><div class="reward-ico">🪙</div><div class="reward-main"><div class="reward-label">' + (isBossRush ? '金币（BOSS挑战通关奖励 350 金币' + (reward.rebirthMult && reward.rebirthMult > 1 ? ' · 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) : '') + '）' : '金币（1 小兵 = 1 金币' + (reward.rebirthMult && reward.rebirthMult > 1 ? ' · 重生倍率 ' + rebirthMultLabel(reward.rebirthMult) : '') + '）') + '</div><div class="reward-val gold">+' + (reward.gold || 0) + ' 金币</div></div></div>' +
         '<div class="reward-row"><div class="reward-ico">⚔️</div><div class="reward-main"><div class="reward-label">BOSS 装备</div>' + equipHtml + '</div></div>' +
-        '<div class="reward-row"><div class="reward-ico">🧩</div><div class="reward-main"><div class="reward-label">BOSS 材料（25% 概率掉「装甲」×1）</div>' + matHtml + '</div></div>' +
+        '<div class="reward-row"><div class="reward-ico">🧩</div><div class="reward-main"><div class="reward-label">BOSS 材料（25% 掉「装甲」×1 · 45% 掉「黑暗半固体」×1）</div>' + matHtml + '</div></div>' +
       '</div>' + math + auto +
       '<div class="modal-actions"><button class="btn btn-primary btn-xl" id="settleOkBtn" type="button">收下奖励并返回主页</button></div>';
     openModal(html, { backdrop: false, onEscape: function () {} });
@@ -2091,6 +2099,7 @@
     html += '<div class="inv-meta">' +
       '<div class="ms-item">金币<b>' + save.gold + '</b></div>' +
       '<div class="ms-item">装甲<b>' + ((save.materials || {})['装甲'] || 0) + ' 个</b></div>' +
+      '<div class="ms-item">黑暗半固体<b>' + ((save.materials || {})['黑暗半固体'] || 0) + ' 个</b></div>' +
       '<div class="ms-item">装备<b>' + save.equipment.length + ' 件</b></div>' +
       '<div class="ms-item">胜场<b>' + (save.stats.pveWins || 0) + ' PVE / ' + (save.stats.pvpWins || 0) + ' PVP</b></div>' +
       '</div>';
@@ -2109,12 +2118,15 @@
           '</div>';
       }).join('') + '</div>';
     }
-    html += '<div class="inv-section-title">🧩 材料（击败 BOSS 有 25% 概率掉落「装甲」×1）</div>';
+    html += '<div class="inv-section-title">🧩 材料（击败 BOSS：25% 掉「装甲」×1 · 45% 掉「黑暗半固体」×1，可同时掉落）</div>';
     if (!matKeys.length) {
-      html += '<div class="inv-empty">还没有材料。<br>去「大局」或「无尽」击败 BOSS 有 25% 概率掉落「装甲」×1；收集 125 金币 + 装甲×1 即可解锁角色「盔甲」。</div>';
+      html += '<div class="inv-empty">还没有材料。<br>去「大局」或「无尽」击败 BOSS：25% 概率掉「装甲」×1（125 金币 + 装甲×1 解锁「盔甲」）；45% 概率掉「黑暗半固体」×1（450 金币 + 黑暗半固体×1 解锁「尸变剑士1.0 ASD 研究体」）。</div>';
     } else {
       html += '<div class="inv-list">' + matKeys.map(function (k) {
-        return '<div class="inv-item"><div class="inv-ico">🧩</div><div class="inv-main"><div class="inv-name">' + esc(k) + '<span class="inv-tag" style="color:#9fe8ff">材料</span></div><div class="inv-stats">BOSS 掉落（25%）' + (k === '装甲' ? ' · 解锁「盔甲」需要 装甲×1 + 125 金币' : '') + '</div></div><div class="reward-val" style="color:#9fe8ff">×' + save.materials[k] + '</div></div>';
+        var meta = k === '黑暗半固体'
+          ? { rate: '45%', hint: ' · 解锁「尸变剑士1.0 ASD 研究体」需要 黑暗半固体×1 + 450 金币', col: '#c7a6ff' }
+          : (k === '装甲' ? { rate: '25%', hint: ' · 解锁「盔甲」需要 装甲×1 + 125 金币', col: '#9fe8ff' } : { rate: '—', hint: '', col: '#9fe8ff' });
+        return '<div class="inv-item"><div class="inv-ico">🧩</div><div class="inv-main"><div class="inv-name">' + esc(k) + '<span class="inv-tag" style="color:' + meta.col + '">材料</span></div><div class="inv-stats">BOSS 掉落（' + meta.rate + '）' + meta.hint + '</div></div><div class="reward-val" style="color:' + meta.col + '">×' + save.materials[k] + '</div></div>';
       }).join('') + '</div>';
     }
     html += '<div class="modal-actions"><button class="btn btn-ghost" data-modal-close type="button">关闭</button></div>';
@@ -2160,7 +2172,7 @@
         '<li><b>大局</b>：5 波 × 4 = 20 小兵，第 5 波后 1 只 BOSS，BOSS 必掉 1 件装备。</li>' +
         '<li><b>无尽·高局</b>（新存档默认）：无限波次，每 5 波 1 只 BOSS，强度持续提升，不会自动通关。</li>' +
         '<li><b>BOSS挑战</b>：连续挑战 5 个 BOSS（无小兵），全部击败通关奖励 <b>350 金币</b>；中途阵亡或退出不发放通关奖励。每天最多挑战 <b>3 次</b>，以开战时消耗 1 次为准，每日 0 点重置。</li>' +
-        '<li>1 小兵 = 1 金币；BOSS 必掉 1 件装备，另有 25% 概率掉落「装甲」×1（用于解锁「盔甲」）。</li>' +
+        '<li>1 小兵 = 1 金币；BOSS 必掉 1 件装备，另有 25% 概率掉「装甲」×1（解锁「盔甲」）、45% 概率掉「黑暗半固体」×1（解锁「尸变剑士1.0 ASD 研究体」），两者独立判定、可同时掉落。</li>' +
         '<li>主页「🔥 重生」：首次 500 金币、之后每次 +500，并把当前金币清零；每次重生让金币倍率 +0.5×，无上限。</li>' +
         '</ul>'
     },
@@ -2169,13 +2181,15 @@
       title: '角色与双技能',
       html: '<ul>' +
         '<li>免费角色：弓箭手（远程）、剑士（均衡）、前锋（近战突击）。</li>' +
-        '<li>雪人：100 金币解锁；盔甲：125 金币 + 装甲×1 解锁（装甲由 BOSS 25% 掉落）；熔岩弓箭手：150 金币解锁。</li>' +
+        '<li>雪人：100 金币解锁；盔甲：125 金币 + 装甲×1 解锁（装甲由 BOSS 25% 掉落）；熔岩弓箭手：150 金币解锁；尸变剑士1.0 ASD 研究体：450 金币 + 黑暗半固体×1 解锁（黑暗半固体由 BOSS 45% 掉落）。</li>' +
         '<li><b>雪人技能 1「雪球狂砸」</b>：持续 5 秒，每秒 2 发共 10 发雪球，自动砸向周围敌人。</li>' +
         '<li><b>雪人技能 2「极寒暴雪」</b>：召唤暴雪，持续伤害并减速冻结范围内的敌人。</li>' +
         '<li><b>盔甲技能 1「旋劈」</b>：360° 旋转劈砍周围所有敌人并击退（半径 118）。</li>' +
         '<li><b>盔甲技能 2「护盾」</b>：展开护盾持续 5 秒，期间受到的伤害降低 75%。</li>' +
         '<li><b>熔岩弓箭手技能 1「熔岩箭雨」</b>：在目标位置降下半径 105 的熔岩火雨，持续 4.5 秒，每 0.55 秒灼烧一次。</li>' +
         '<li><b>熔岩弓箭手技能 2「熔岩爆裂」</b>：射出熔岩巨弹，命中或飞行结束时爆炸（半径 100），造成 48 点范围伤害并击退。</li>' +
+        '<li><b>尸变剑士1.0 ASD 研究体技能 1「腐化回旋斩」</b>：360° 暗蚀斩击（半径 126），造成 46 点伤害并减速 2 秒，回复造成伤害的 25% 生命。</li>' +
+        '<li><b>尸变剑士1.0 ASD 研究体技能 2「ASD 暴走」</b>：6 秒内移速 +30%、攻速 +35%，普攻吸取 20% 伤害回血，并立即回复 12% 最大生命。</li>' +
         '</ul>'
     },
     {
@@ -2814,7 +2828,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.10.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.11.0');
     renderHome();
     startHomeAnim();
     initHallChat();

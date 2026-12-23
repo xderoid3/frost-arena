@@ -62,10 +62,19 @@
       desc: '150 金币解锁 · 火焰双技能远程：熔岩箭雨 + 熔岩爆裂。',
       skillDesc: '向最近敌人位置召唤熔岩火雨（半径 105，持续 4.5 秒），每 0.55 秒灼烧范围内敌人一次。',
       skill2Desc: '射出熔岩巨弹，命中或飞行结束时爆炸（半径 100），造成 48 点范围伤害并击退敌人。'
+    },
+    zombie: {
+      id: 'zombie', name: '尸变剑士1.0 ASD 研究体', title: '暗蚀实验体', role: '近战', free: false,
+      color: '#9b6dff', accent: '#2c174f', hp: 152, speed: 190, atk: 26, atkCd: 0.50, range: 96,
+      skillName: '腐化回旋斩', skillCd: 9,
+      skill2Name: 'ASD 暴走', skill2Cd: 16,
+      desc: '450 金币 + 黑暗半固体×1 解锁 · 暗蚀双技能近战：腐化回旋斩 + ASD 暴走。',
+      skillDesc: '360° 腐化回旋斩（半径 126），造成 46 点暗蚀伤害并减速敌人 2 秒，回复造成伤害的 25% 生命。',
+      skill2Desc: '进入 6 秒 ASD 暴走：移速 +30%、攻速 +35%，普攻吸取 20% 伤害转化为生命，并立即回复 12% 最大生命。'
     }
   };
-  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava'];
-  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava'];
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie'];
+  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie'];
 
   /* ---------- 装备 ---------- */
   var RARITIES = {
@@ -92,9 +101,13 @@
   var EQUIP_MAP = {};
   EQUIPMENT.forEach(function (e) { EQUIP_MAP[e.id] = e; });
 
-  /* 材料系统：BOSS 死亡时 25% 概率掉落「装甲」×1（用于解锁角色「盔甲」） */
-  var MATERIAL_DROP_POOL = ['装甲'];
-  var MATERIAL_DROP_CHANCE = 0.25;
+  /* 材料系统：BOSS 死亡时独立判定掉落（可同时掉落多个）：
+   * 「装甲」25% 概率 ×1（解锁盔甲）；「黑暗半固体」45% 概率 ×1（解锁尸变剑士1.0 ASD 研究体） */
+  var MATERIAL_DROP_RULES = [
+    { material: '装甲', chance: 0.25 },
+    { material: '黑暗半固体', chance: 0.45 }
+  ];
+  var MATERIAL_DROP_POOL = MATERIAL_DROP_RULES.map(function (r) { return r.material; });
   var MATERIALS_ENABLED = true;
 
   /* ---------- PVE 预设 ---------- */
@@ -283,7 +296,7 @@
       skillCd: c.skillCd, skillTimer: 0, skill2Cd: c.skill2Cd || 0, skill2Timer: 0,
       cdMul: 1 - Math.min(0.4, b.cdrPct),
       facing: 0, vx: 0, vy: 0,
-      slowTimer: 0, slowMul: 0, stunTimer: 0, respawnTimer: 0, shieldTimer: 0,
+      slowTimer: 0, slowMul: 0, stunTimer: 0, respawnTimer: 0, shieldTimer: 0, rageTimer: 0,
       dashTimer: 0, dashVx: 0, dashVy: 0, dashHit: null,
       hitFlash: 0, kills: 0, deaths: 0, damageDealt: 0,
       input: { mx: 0, my: 0 }, skillQueued: false, skill2Queued: false,
@@ -376,10 +389,10 @@
   };
 
   FrostSim.prototype._dealDamage = function (target, amount, source, opts) {
-    if (!target || target.hp <= 0) return;
+    if (!target || target.hp <= 0) return 0;
     opts = opts || {};
-    if (target.kind === 'player' && !target.alive) return;
-    if ((target.kind === 'minion' || target.kind === 'boss') && !target.alive) return;
+    if (target.kind === 'player' && !target.alive) return 0;
+    if ((target.kind === 'minion' || target.kind === 'boss') && !target.alive) return 0;
     var dmg = Math.max(1, Math.round(amount));
     // 盔甲技能2「护盾」：持续期间受到的伤害降低 75%
     if (target.kind === 'player' && target.shieldTimer > 0) dmg = Math.max(1, Math.round(dmg * 0.25));
@@ -390,7 +403,7 @@
       type: 'hit', x: Math.round(target.x), y: Math.round(target.y), amount: dmg,
       targetId: target.id, crit: !!opts.crit, sourceId: source ? source.id : null
     });
-    if (target.hp > 0) return;
+    if (target.hp > 0) return dmg;
     target.hp = 0;
     target.alive = false;
 
@@ -399,14 +412,14 @@
       this.events.push({ type: 'death', id: target.id, kind: 'minion', x: Math.round(target.x), y: Math.round(target.y) });
       this.events.push({ type: 'gold', x: Math.round(target.x), y: Math.round(target.y), amount: 1 });
       this.events.push({ type: 'kill', kind: 'minion', by: source ? source.id : null });
-      return;
+      return dmg;
     }
     if (target.kind === 'boss') {
       this.bossKills += 1;
       this.events.push({ type: 'death', id: target.id, kind: 'boss', x: Math.round(target.x), y: Math.round(target.y) });
       this._bossLoot(target, source);
       this.events.push({ type: 'kill', kind: 'boss', by: source ? source.id : null });
-      return;
+      return dmg;
     }
     if (target.kind === 'player') {
       target.deaths += 1;
@@ -443,6 +456,17 @@
         if (!anyAlive && this.status === 'running') this.end('defeat', null);
       }
     }
+    return dmg;
+  };
+
+  /* 回复生命（尸变剑士吸血 / 暴走回血），返回实际回复量 */
+  FrostSim.prototype._healPlayer = function (p, amount) {
+    if (!p || !p.alive || p.hp <= 0 || amount <= 0) return 0;
+    var before = p.hp;
+    p.hp = Math.min(p.maxHp, p.hp + Math.round(amount));
+    var healed = Math.round(p.hp - before);
+    if (healed > 0) this.events.push({ type: 'heal', id: p.id, x: Math.round(p.x), y: Math.round(p.y), amount: healed });
+    return healed;
   };
 
   FrostSim.prototype._bossLoot = function (boss, source) {
@@ -456,13 +480,15 @@
     var drop = { ownerId: owner.id, equip: eq, from: 'boss', x: boss.x, y: boss.y };
     this.drops.push(drop);
     this.events.push({ type: 'drop', x: Math.round(boss.x), y: Math.round(boss.y), ownerId: owner.id, equip: eq });
-    // 材料掉落：BOSS 死亡时 25% 概率随机掉 1 个材料（当前掉落池：装甲）
-    if (MATERIALS_ENABLED && MATERIAL_DROP_POOL.length > 0) {
-      if (this.rng() < MATERIAL_DROP_CHANCE) {
-        var mid = MATERIAL_DROP_POOL[Math.floor(this.rng() * MATERIAL_DROP_POOL.length)];
-        var m = { ownerId: owner.id, material: mid, amount: 1 };
-        this.materialsDropped.push(m);
-        this.events.push({ type: 'materialDrop', ownerId: owner.id, material: mid, amount: 1, x: Math.round(boss.x), y: Math.round(boss.y) });
+    // 材料掉落：BOSS 死亡时按规则独立判定（装甲 25% / 黑暗半固体 45%，可同时掉落）
+    if (MATERIALS_ENABLED) {
+      for (var ri = 0; ri < MATERIAL_DROP_RULES.length; ri++) {
+        var rule = MATERIAL_DROP_RULES[ri];
+        if (this.rng() < rule.chance) {
+          var m = { ownerId: owner.id, material: rule.material, amount: 1 };
+          this.materialsDropped.push(m);
+          this.events.push({ type: 'materialDrop', ownerId: owner.id, material: rule.material, amount: 1, x: Math.round(boss.x), y: Math.round(boss.y) });
+        }
       }
     }
   };
@@ -584,6 +610,16 @@
       var half = 1.15;
       this.events.push({ type: 'slash', x: p.x, y: p.y, angle: ang, range: p.range + 8, arc: half * 2, kind: 'sword' });
       this._coneHit(p, ang, p.range + 4, half, p.atk, 10, 0);
+    } else if (p.charId === 'zombie') {
+      // 尸变剑士：暗蚀斩击（窄扇形），ASD 暴走期间攻速 +35% 并吸取 20% 伤害
+      var halfZ = 0.95;
+      var raging = p.rageTimer > 0;
+      this.events.push({ type: 'slash', x: p.x, y: p.y, angle: ang, range: p.range + 8, arc: halfZ * 2, kind: 'zombieSword' });
+      var zHit = this._coneHit(p, ang, p.range + 6, halfZ, p.atk, 8, 0);
+      if (raging) {
+        if (zHit > 0) this._healPlayer(p, Math.round(zHit * 0.2));
+        p.atkTimer = p.atkCd / 1.35;
+      }
     } else { // vanguard
       var halfV = 0.72;
       this.events.push({ type: 'slash', x: p.x, y: p.y, angle: ang, range: p.range + 6, arc: halfV * 2, kind: 'spear' });
@@ -593,6 +629,7 @@
 
   FrostSim.prototype._coneHit = function (p, ang, range, half, dmg, knock, stun) {
     var targets = this.mode === 'pvp' ? this.players : this.enemies;
+    var total = 0;
     for (var i = 0; i < targets.length; i++) {
       var t = targets[i];
       if (t === p || !t.alive || t.left) continue;
@@ -602,7 +639,7 @@
       if (d > range + t.r) continue;
       var diff = Math.abs(normAngle(Math.atan2(dy, dx) - ang));
       if (d > p.r + t.r + 10 && diff > half) continue;
-      this._dealDamage(t, dmg, p);
+      total += this._dealDamage(t, dmg, p);
       if (knock && t.alive) {
         var a = Math.atan2(dy, dx);
         var kd = Math.min(knock, 28);
@@ -611,6 +648,7 @@
       }
       if (stun && t.alive && t.kind === 'player') t.stunTimer = Math.max(t.stunTimer, stun);
     }
+    return total;
   };
 
   FrostSim.prototype._doSkill = function (p, near) {
@@ -673,6 +711,28 @@
         }
       }
       this.events.push({ type: 'aoe', x: p.x, y: p.y, radius: spinRadius, kind: 'spin' });
+    } else if (p.charId === 'zombie') {
+      // 腐化回旋斩：360° 暗蚀斩击并减速，吸取 25% 造成伤害回复生命
+      var zr = 126;
+      var zTargets = this.mode === 'pvp' ? this.players : this.enemies;
+      var zTotal = 0;
+      for (var zi = 0; zi < zTargets.length; zi++) {
+        var zt = zTargets[zi];
+        if (zt === p || !zt.alive || zt.left) continue;
+        if (this.mode === 'pvp' && zt.team === p.team) continue;
+        if (dist(p.x, p.y, zt.x, zt.y) <= zr + zt.r) {
+          zTotal += this._dealDamage(zt, p.atk * (46 / 26), p);
+          if (zt.alive) {
+            zt.slowTimer = Math.max(zt.slowTimer, 2.0);
+            zt.slowMul = Math.max(zt.slowMul, 0.4);
+            var za = Math.atan2(zt.y - p.y, zt.x - p.x);
+            zt.x = clamp(zt.x + Math.cos(za) * 18, zt.r, WORLD.w - zt.r);
+            zt.y = clamp(zt.y + Math.sin(za) * 18, zt.r, WORLD.h - zt.r);
+          }
+        }
+      }
+      if (zTotal > 0) this._healPlayer(p, Math.round(zTotal * 0.25));
+      this.events.push({ type: 'aoe', x: p.x, y: p.y, radius: zr, kind: 'zombieWhirl' });
     } else if (p.charId === 'lava') {
       // 熔岩箭雨：在目标位置召唤持续 4.5 秒的熔岩火雨（每 0.55 秒灼烧一次）
       var lavaR = 105, lavaDur = 4.5;
@@ -721,6 +781,16 @@
     if (!c || !c.skill2Name) return;
     var target = near ? near.target : null;
     var ang = target ? Math.atan2(target.y - p.y, target.x - p.x) : p.facing;
+    if (p.charId === 'zombie') {
+      // ASD 暴走：6 秒移速 +30% / 攻速 +35% / 普攻吸血 20%，并立即回复 12% 最大生命
+      p.skill2Timer = c.skill2Cd * p.cdMul;
+      p.rageTimer = 6.0;
+      p.facing = ang;
+      this.events.push({ type: 'skill', x: p.x, y: p.y, charId: 'zombie', name: c.skill2Name, angle: ang });
+      this.events.push({ type: 'rage', id: p.id, x: Math.round(p.x), y: Math.round(p.y), duration: 6 });
+      this._healPlayer(p, Math.round(p.maxHp * 0.12));
+      return;
+    }
     if (p.charId === 'lava') {
       p.skill2Timer = c.skill2Cd * p.cdMul;
       p.facing = ang;
@@ -792,6 +862,9 @@
         } else if (p.charId === 'lava') {
           if (p.skill2Timer <= 0 && d < 360) p.skill2Queued = true;
           if (p.skillTimer <= 0 && d < 360) p.skillQueued = true;
+        } else if (p.charId === 'zombie') {
+          if (p.skill2Timer <= 0 && (d < 190 || p.hp < p.maxHp * 0.7)) p.skill2Queued = true;
+          if (p.skillTimer <= 0 && d < 175) p.skillQueued = true;
         } else if (p.skillTimer <= 0) {
           if (d < c.range + 46) p.skillQueued = true;
         }
@@ -863,7 +936,7 @@
           p.respawnTimer -= dt;
           if (p.respawnTimer <= 0 && this.status === 'running') {
             p.alive = true; p.hp = p.maxHp; p.x = p.spawnX; p.y = p.spawnY;
-            p.atkTimer = 0; p.skillTimer = 0; p.skill2Timer = 0; p.shieldTimer = 0; p.barrage = null; p.stunTimer = 0; p.slowTimer = 0;
+            p.atkTimer = 0; p.skillTimer = 0; p.skill2Timer = 0; p.shieldTimer = 0; p.rageTimer = 0; p.barrage = null; p.stunTimer = 0; p.slowTimer = 0;
             p.dashTimer = 0; p.vx = 0; p.vy = 0; p.respawnTimer = 0;
             p.facing = p.team === 0 ? 0 : Math.PI;
             this.events.push({ type: 'respawn', id: p.id, x: p.x, y: p.y });
@@ -875,6 +948,7 @@
       if (p.skillTimer > 0) p.skillTimer = Math.max(0, p.skillTimer - dt);
       if (p.skill2Timer > 0) p.skill2Timer = Math.max(0, p.skill2Timer - dt);
       if (p.shieldTimer > 0) p.shieldTimer = Math.max(0, p.shieldTimer - dt);
+      if (p.rageTimer > 0) p.rageTimer = Math.max(0, p.rageTimer - dt);
       if (p.barrage) {
         p.barrage.t -= dt;
         p.barrage.acc += dt;
@@ -924,7 +998,8 @@
       // 移动（AI 使用 aiInput）
       var mx = p.ai ? p.aiInput.mx : p.input.mx;
       var my = p.ai ? p.aiInput.my : p.input.my;
-      var speed = p.speed * (p.slowTimer > 0 ? (1 - p.slowMul) : 1);
+      var rageSpeed = (p.charId === 'zombie' && p.rageTimer > 0) ? 1.3 : 1;
+      var speed = p.speed * rageSpeed * (p.slowTimer > 0 ? (1 - p.slowMul) : 1);
       if (stunned) { mx = 0; my = 0; }
       p.vx = mx * speed; p.vy = my * speed;
       if (mx !== 0 || my !== 0) {
@@ -1288,6 +1363,7 @@
         skill2Timer: Math.round(p.skill2Timer * 100) / 100,
         skill2Cd: (CHARACTERS[p.charId].skill2Cd || 0) * p.cdMul,
         shieldTimer: Math.round((p.shieldTimer || 0) * 100) / 100,
+        rageTimer: Math.round((p.rageTimer || 0) * 100) / 100,
         barrage: p.barrage ? Math.round(p.barrage.t * 100) / 100 : 0,
         owner: p.owner || p.id, companion: !!p.companion,
         stunTimer: Math.round(p.stunTimer * 100) / 100,
@@ -1343,8 +1419,8 @@
     EQUIPMENT: EQUIPMENT,
     EQUIP_MAP: EQUIP_MAP,
     MATERIALS_ENABLED: MATERIALS_ENABLED,
+    MATERIAL_DROP_RULES: MATERIAL_DROP_RULES,
     MATERIAL_DROP_POOL: MATERIAL_DROP_POOL,
-    MATERIAL_DROP_CHANCE: MATERIAL_DROP_CHANCE,
     PVE_PRESETS: PVE_PRESETS,
     FrostSim: FrostSim,
     makeRng: makeRng,

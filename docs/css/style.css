@@ -93,6 +93,8 @@ code {
 .chip-gold { border-color: rgba(255, 214, 107, 0.32); }
 .chip-gold b { color: var(--gold); }
 .chip-mat b { color: #9fe8ff; }
+.chip-dark { border-color: rgba(184, 150, 255, 0.36); }
+.chip-dark b { color: #c7a6ff; }
 .chip-slash .chip-label { color: var(--violet); font-family: var(--mono); font-weight: 700; }
 .chip-slash b { color: #d9ceff; }
 .chip-ico { font-size: 14px; filter: saturate(1.2); }
@@ -218,7 +220,8 @@ code {
 .char-custom-tag { font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(179, 155, 255, 0.18); color: #d6c9ff; }
 .char-mini-stats { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .char-action { margin-top: auto; }
-.char-unlock-btn { width: 100%; margin-top: 2px; }
+.char-unlock-btn { width: 100%; margin-top: 2px; white-space: nowrap; padding: 6px 4px; font-size: 10.5px; letter-spacing: 0; }
+.char-card[data-id="zombie"] .char-unlock-btn { white-space: normal; line-height: 1.3; font-size: 10.5px; padding: 5px 5px; }
 .char-card.locked .char-portrait canvas { filter: grayscale(0.75) brightness(0.62); }
 .char-card.locked .char-body { opacity: 0.86; }
 .char-lock-mask { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 24px; background: rgba(4, 12, 24, 0.35); pointer-events: none; }
@@ -733,4 +736,17 @@ code {
 @media (max-width: 560px) {
   .chat-log { height: 190px; }
   .chat-msg { max-width: 96%; }
+}
+
+/* v2.11.0 尸变剑士1.0 ASD 研究体：长角色名完整显示，避免省略号截断；窄屏角色卡改单列以容纳解锁按钮 */
+.char-card[data-id="zombie"] .char-name { white-space: normal; overflow: visible; text-overflow: clip; word-break: break-word; font-size: 13px; line-height: 1.3; min-height: 0; display: block; }
+@media (max-width: 560px) {
+  .roster-grid { grid-template-columns: minmax(0, 1fr); }
+  .char-card[data-id="zombie"] .char-name { font-size: 15px; line-height: 1.3; }
+  .char-unlock-btn { font-size: 12.5px; padding: 7px 10px; white-space: nowrap; }
+  .char-card[data-id="zombie"] .char-unlock-btn { font-size: 12px; white-space: nowrap; padding: 7px 10px; }
+  .res-chips { gap: 5px; }
+  .chip { padding: 0 6px; gap: 4px; font-size: 11px; }
+  .chip b { font-size: 11.5px; }
+  .chip-ico { font-size: 12px; }
 }

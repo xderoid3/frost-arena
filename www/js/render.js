@@ -278,6 +278,58 @@
       ctx.fillStyle = '#eef8ff'; ctx.strokeStyle = '#4d6b85'; ctx.lineWidth = r * 0.05;
       ctx.beginPath(); ctx.moveTo(r * 0.98, -r * 0.16); ctx.quadraticCurveTo(r * 1.56, -r * 0.62, r * 1.58, 0); ctx.quadraticCurveTo(r * 1.56, r * 0.62, r * 0.98, r * 0.16); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.restore();
+    } else if (charId === 'zombie') {
+      // 尸变剑士1.0 ASD 研究体：暗紫腐烂躯体 + 实验室束缚带 + 输液管 + 缺口暗蚀巨剑
+      var gZ = ctx.createRadialGradient(-r * 0.25, -r * 0.3, r * 0.1, 0, 0, r * 1.06);
+      gZ.addColorStop(0, '#c3a6ff'); gZ.addColorStop(0.5, '#6d43cf'); gZ.addColorStop(1, '#23103f');
+      // 背后飘动的输液管（暗绿荧光）
+      var tubeWob = Math.sin(t * 3.2 + phase) * r * 0.16;
+      ctx.strokeStyle = '#2d1f52'; ctx.lineWidth = Math.max(2.4, r * 0.14); ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-r * 0.42, -r * 0.28); ctx.quadraticCurveTo(-r * 0.98, -r * 0.78 + tubeWob, -r * 1.26, -r * 0.2 + tubeWob); ctx.stroke();
+      ctx.strokeStyle = 'rgba(150,255,170,0.7)'; ctx.lineWidth = Math.max(1, r * 0.045);
+      ctx.beginPath(); ctx.moveTo(-r * 0.42, -r * 0.28); ctx.quadraticCurveTo(-r * 0.98, -r * 0.78 + tubeWob, -r * 1.26, -r * 0.2 + tubeWob); ctx.stroke();
+      // 破损实验体披风 / 后背固定架
+      ctx.fillStyle = '#1b1233';
+      ctx.beginPath(); ctx.moveTo(-r * 0.5, -r * 0.58); ctx.quadraticCurveTo(-r * 1.22, -r * 0.1 + Math.sin(t * 4 + phase) * r * 0.07, -r * 0.82, r * 0.12); ctx.quadraticCurveTo(-r * 0.96, r * 0.48, -r * 0.44, r * 0.58); ctx.closePath(); ctx.fill();
+      // 躯体
+      ctx.fillStyle = gZ; ctx.strokeStyle = '#160a2b'; ctx.lineWidth = Math.max(1.6, r * 0.08);
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.98, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // 实验室束缚带（青绿交叉）
+      ctx.strokeStyle = 'rgba(130,244,214,0.72)'; ctx.lineWidth = r * 0.085; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.86, 2.15, 2.95); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, r * 0.86, -0.75, 0.75); ctx.stroke();
+      // 胸口研究体编号牌（ASD-1.0 意象：白牌 + 两条黑杠）
+      ctx.fillStyle = '#efe6ff'; roundRect(ctx, -r * 0.62, -r * 0.46, r * 0.5, r * 0.3, r * 0.06); ctx.fill();
+      ctx.fillStyle = '#2a1747'; ctx.fillRect(-r * 0.53, -r * 0.37, r * 0.3, r * 0.055); ctx.fillRect(-r * 0.53, -r * 0.25, r * 0.18, r * 0.055); ctx.fill();
+      // 暗蚀血管纹路
+      ctx.strokeStyle = 'rgba(205,255,120,0.65)'; ctx.lineWidth = Math.max(1, r * 0.035);
+      ctx.beginPath(); ctx.moveTo(-r * 0.15, r * 0.2); ctx.lineTo(-r * 0.34, r * 0.42); ctx.lineTo(-r * 0.5, r * 0.36); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-r * 0.2, r * 0.25); ctx.lineTo(-r * 0.08, r * 0.5); ctx.stroke();
+      // 半腐头颅 + 歪斜面罩
+      ctx.fillStyle = '#98e0b8'; ctx.strokeStyle = '#1c0e33'; ctx.lineWidth = Math.max(1.4, r * 0.07);
+      ctx.beginPath(); ctx.arc(r * 0.24, 0, r * 0.56, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#311b52'; roundRect(ctx, r * 0.22, -r * 0.42, r * 0.36, r * 0.27, r * 0.07); ctx.fill();
+      ctx.strokeStyle = '#c9a8ff'; ctx.lineWidth = Math.max(1, r * 0.04);
+      ctx.beginPath(); ctx.moveTo(r * 0.28, -r * 0.16); ctx.lineTo(r * 0.52, -r * 0.16); ctx.stroke();
+      // 单只荧光绿眼睛
+      ctx.save(); ctx.shadowColor = '#c8ff5c'; ctx.shadowBlur = r * 0.38;
+      ctx.fillStyle = '#d6ff70';
+      ctx.beginPath(); ctx.arc(r * 0.44, r * 0.13, r * 0.115, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      // 嘴部缝合线
+      ctx.strokeStyle = '#23103f'; ctx.lineWidth = Math.max(1, r * 0.04);
+      ctx.beginPath(); ctx.moveTo(r * 0.5, r * 0.28); ctx.lineTo(r * 0.24, r * 0.36); ctx.stroke();
+      // 缺口暗蚀巨剑
+      ctx.save();
+      ctx.translate(r * 0.32, 0); ctx.rotate(-0.18 + Math.sin(t * 2.1 + phase) * 0.05);
+      ctx.fillStyle = '#1c1136'; ctx.strokeStyle = 'rgba(170,120,255,0.75)'; ctx.lineWidth = Math.max(1, r * 0.045);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.08, -r * 0.14); ctx.lineTo(r * 1.06, -r * 0.2); ctx.lineTo(r * 1.32, -r * 0.07);
+      ctx.lineTo(r * 1.14, r * 0.05); ctx.lineTo(r * 1.24, r * 0.2); ctx.lineTo(r * 0.94, r * 0.13); ctx.lineTo(r * 0.6, r * 0.24);
+      ctx.lineTo(r * 0.08, r * 0.14); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(205,255,120,0.8)'; ctx.lineWidth = Math.max(1, r * 0.035);
+      ctx.beginPath(); ctx.moveTo(r * 0.98, -r * 0.1); ctx.lineTo(r * 0.68, -r * 0.08); ctx.lineTo(r * 0.5, r * 0.02); ctx.stroke();
+      ctx.restore();
     } else {
       ctx.fillStyle = '#b7c7d6'; ctx.beginPath(); ctx.arc(0, 0, r * 0.95, 0, Math.PI * 2); ctx.fill();
     }
@@ -559,10 +611,22 @@
         this._burst(ev.x, ev.y, 5, ['#ffd66b', '#fff4c2'], 120, 3.2, 60);
         break;
       case 'materialDrop':
-        this._floater(ev.x, ev.y - 34, '材料掉落！', '#9fe8ff', 22, -50);
-        this._floater(ev.x, ev.y - 10, (ev.material || '装甲') + ' +' + (ev.amount || 1), '#d8f6ff', 17, -42);
-        this._burst(ev.x, ev.y, 18, ['#9fe8ff', '#ffffff', '#d8f6ff'], 210, 5, 40);
-        this.rings.push({ x: ev.x, y: ev.y, r0: 8, r1: 92, life: 0.5, maxLife: 0.5, color: '#9fe8ff', width: 3.5 });
+        var matDark = ev.material === '黑暗半固体';
+        var matCol = matDark ? '#c7a6ff' : '#9fe8ff';
+        var matCol2 = matDark ? '#efe4ff' : '#d8f6ff';
+        this._floater(ev.x, ev.y - 34, '材料掉落！', matCol, 22, -50);
+        this._floater(ev.x, ev.y - 10, (ev.material || '装甲') + ' +' + (ev.amount || 1), matCol2, 17, -42);
+        this._burst(ev.x, ev.y, 18, matDark ? ['#c7a6ff', '#7b4dd8', '#c8ff5c', '#ffffff'] : ['#9fe8ff', '#ffffff', '#d8f6ff'], 210, 5, 40);
+        this.rings.push({ x: ev.x, y: ev.y, r0: 8, r1: 92, life: 0.5, maxLife: 0.5, color: matCol, width: 3.5 });
+        break;
+      case 'heal':
+        this._floater(ev.x, ev.y - 26, '+' + (ev.amount || 0), '#8dffbf', 15, -46);
+        this._burst(ev.x, ev.y, 5, ['#8dffbf', '#d8ffe8'], 85, 2.6, -30);
+        break;
+      case 'rage':
+        this.rings.push({ x: ev.x, y: ev.y, r0: 14, r1: 96, life: 0.5, maxLife: 0.5, color: '#c07bff', width: 5 });
+        this._burst(ev.x, ev.y, 24, ['#c07bff', '#7b4dd8', '#c8ff5c'], 240, 5, -20);
+        this.shake = Math.max(this.shake, 5);
         break;
       case 'shield':
         this.rings.push({ x: ev.x, y: ev.y, r0: 14, r1: 62, life: 0.42, maxLife: 0.42, color: '#8fe6ff', width: 4 });
@@ -601,7 +665,7 @@
         this._burst(ev.x + Math.cos(ev.angle || 0) * 22, ev.y + Math.sin(ev.angle || 0) * 22, 3, shootCols, 70, 2.6, 0);
         break;
       case 'skill':
-        var skillCol = ev.charId === 'lava' ? '#ffb15c' : '#8ff4ff';
+        var skillCol = ev.charId === 'lava' ? '#ffb15c' : (ev.charId === 'zombie' ? '#c79bff' : '#8ff4ff');
         this._floater(ev.x, ev.y - 46, ev.name || '技能', skillCol, 20, -36);
         this.rings.push({ x: ev.x, y: ev.y, r0: 12, r1: 62, life: 0.36, maxLife: 0.36, color: skillCol, width: 3 });
         break;
@@ -808,6 +872,24 @@
           ctx.beginPath(); ctx.arc(0, 0, shR + 5, 0, Math.PI * 2); ctx.stroke();
           ctx.restore();
         }
+        // ASD 暴走：紫绿暗蚀光环 + 上升粒子
+        if (e.rageTimer > 0) {
+          var rgR = e.r * 1.36 + Math.sin(t * 9 + e.x * 0.04) * 2.4;
+          ctx.save(); ctx.translate(e.x, e.y);
+          var rgG = ctx.createRadialGradient(0, 0, rgR * 0.5, 0, 0, rgR * 1.1);
+          rgG.addColorStop(0, 'rgba(160,90,255,0)'); rgG.addColorStop(0.72, 'rgba(160,90,255,0.26)'); rgG.addColorStop(1, 'rgba(205,255,120,0.08)');
+          ctx.fillStyle = rgG; ctx.beginPath(); ctx.arc(0, 0, rgR * 1.1, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(198,134,255,0.9)'; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -t * 48;
+          ctx.beginPath(); ctx.arc(0, 0, rgR, 0, Math.PI * 2); ctx.stroke();
+          ctx.setLineDash([]);
+          for (var rp = 0; rp < 4; rp++) {
+            var rpA = rp * 1.57 + t * 2.8;
+            var rpY = ((t * 46 + rp * 17) % 44) - 22;
+            ctx.fillStyle = 'rgba(205,255,120,' + (0.78 * (1 - Math.abs(rpY) / 26)) + ')';
+            ctx.beginPath(); ctx.arc(Math.cos(rpA) * e.r * 0.95, rpY, 2.6, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        }
         // 状态小标：减速/眩晕
         if (e.stunTimer > 0) {
           ctx.save(); ctx.translate(e.x, e.y - e.r - 26);
@@ -956,6 +1038,24 @@
         ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.55 + 0.45 * k), 0, Math.PI * 2); ctx.fill();
         ctx.strokeStyle = 'rgba(255,224,128,' + (0.65 * (1 - k)) + ')'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(0, 0, a.radius * (0.5 + 0.45 * k), 0, Math.PI * 2); ctx.stroke();
+      } else if (a.kind === 'zombieWhirl') {
+        var zwR = a.radius * (0.62 + 0.38 * k);
+        var zwg = ctx.createRadialGradient(0, 0, zwR * 0.15, 0, 0, zwR);
+        zwg.addColorStop(0, 'rgba(200,255,120,' + (0.28 * (1 - k)) + ')');
+        zwg.addColorStop(0.55, 'rgba(150,84,255,' + (0.34 * (1 - k)) + ')');
+        zwg.addColorStop(1, 'rgba(60,20,110,0)');
+        ctx.fillStyle = zwg; ctx.beginPath(); ctx.arc(0, 0, zwR, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(205,255,120,' + (0.92 * (1 - k)) + ')'; ctx.lineWidth = 9; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.arc(0, 0, zwR, k * 5.5, Math.PI * 1.5 + k * 5.5); ctx.stroke();
+        ctx.strokeStyle = 'rgba(198,134,255,' + (0.95 * (1 - k)) + ')'; ctx.lineWidth = 7;
+        ctx.beginPath(); ctx.arc(0, 0, zwR * 0.8, Math.PI * 0.8 - k * 7, Math.PI * 2.1 - k * 7); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,' + (0.6 * (1 - k)) + ')'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(0, 0, zwR * 0.56, 1 + k * 6, Math.PI * 1.4 + k * 6); ctx.stroke();
+        for (var zs = 0; zs < 8; zs++) {
+          var zaa = zs * 0.785 + k * 3.2;
+          ctx.fillStyle = 'rgba(200,255,120,' + (0.7 * (1 - k)) + ')';
+          ctx.beginPath(); ctx.arc(Math.cos(zaa) * zwR * 0.9, Math.sin(zaa) * zwR * 0.9, 3.4 * (1 - k * 0.5), 0, Math.PI * 2); ctx.fill();
+        }
       } else if (a.kind === 'blizzard') {
         var g = ctx.createRadialGradient(0, 0, 4, 0, 0, a.radius);
         g.addColorStop(0, 'rgba(235,250,255,' + (0.42 * (1 - k * 0.6)) + ')'); g.addColorStop(0.7, 'rgba(140,220,255,' + (0.26 * (1 - k)) + ')'); g.addColorStop(1, 'rgba(120,200,255,0)');
@@ -983,7 +1083,7 @@
       if (sl.life <= 0) { this.slashes.splice(i, 1); continue; }
       var kk = 1 - sl.life / sl.maxLife;
       ctx.save(); ctx.translate(sl.x, sl.y); ctx.rotate(sl.angle);
-      var col = sl.kind === 'spear' ? '255,205,130' : (sl.kind === 'volley' ? '150,235,255' : '190,240,255');
+      var col = sl.kind === 'spear' ? '255,205,130' : (sl.kind === 'volley' ? '150,235,255' : (sl.kind === 'zombieSword' ? '198,134,255' : '190,240,255'));
       ctx.strokeStyle = 'rgba(' + col + ',' + (0.85 * (1 - kk)) + ')'; ctx.lineWidth = 10 - kk * 4; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(0, 0, sl.range * (0.72 + 0.28 * kk), -sl.arc / 2, sl.arc / 2); ctx.stroke();
       ctx.strokeStyle = 'rgba(255,255,255,' + (0.7 * (1 - kk)) + ')'; ctx.lineWidth = 3;
