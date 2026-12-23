@@ -10,7 +10,7 @@
   var SAVE_KEY = 'frost_arena_save_v1';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); };
   var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
-  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie'];
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie', 'zombiePro'];
   var BOSS_RUSH_DAILY_LIMIT = 3;
   function todayKey(d) {
     d = d || new Date();
@@ -35,7 +35,7 @@
       return {
         id: id, name: c.name, archetype: id, builtin: true,
         unlocked: (profile.unlocked || []).indexOf(id) >= 0,
-        cost: id === 'snowman' ? { gold: 100, materials: {} } : (id === 'armor' ? { gold: 125, materials: { '装甲': 1 } } : (id === 'lava' ? { gold: 150, materials: {} } : (id === 'zombie' ? { gold: 450, materials: { '黑暗半固体': 1 } } : null)))
+        cost: id === 'snowman' ? { gold: 100, materials: {} } : (id === 'armor' ? { gold: 125, materials: { '装甲': 1 } } : (id === 'lava' ? { gold: 150, materials: {} } : (id === 'zombie' ? { gold: 450, materials: { '黑暗半固体': 1 } } : (id === 'zombiePro' ? { gold: 900, materials: { '黑暗半固体': 2 } } : null))))
       };
     });
     (profile.customChars || []).forEach(function (cc) {
@@ -62,7 +62,7 @@
       stats: { runs: 0, kills: 0, pveWins: 0, pvpWins: 0 },
       tutorialSeen: false,
       bossRushDaily: { date: '', used: 0 },
-      speed2x: false,
+      speedMul: 1,
       muted: false
     };
   }
@@ -82,7 +82,8 @@
     if (!s.bossRushDaily || typeof s.bossRushDaily !== 'object') s.bossRushDaily = { date: '', used: 0 };
     s.bossRushDaily.date = typeof s.bossRushDaily.date === 'string' ? s.bossRushDaily.date : '';
     s.bossRushDaily.used = clamp(Math.floor(Number(s.bossRushDaily.used) || 0), 0, BOSS_RUSH_DAILY_LIMIT);
-    s.speed2x = !!s.speed2x;
+    s.speedMul = clampSpeed((s.speedMul != null) ? s.speedMul : (s.speed2x ? 2 : 1));
+    delete s.speed2x;
     s.pveMode = (s.pveMode === 'small' || s.pveMode === 'big' || s.pveMode === 'endless' || s.pveMode === 'bossrush') ? s.pveMode : 'endless';
     s.lineupBought = Math.max(0, Math.floor(Number(s.lineupBought) || 0));
     s.rebirths = Math.max(0, Math.floor(Number(s.rebirths) || 0));
@@ -516,7 +517,7 @@
       var inLine = lineCount > 0;
       var actionHtml;
       if (locked) {
-        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : (r.id === 'armor' ? '125 金币 + 装甲×1 解锁' : (r.id === 'lava' ? '150 金币解锁' : (r.id === 'zombie' ? '450 金币 + 黑暗半固体×1 解锁' : '解锁角色')))) + '</button></div>';
+        actionHtml = '<div class="char-action"><div class="char-cost">解锁：' + esc(costStr) + '</div><button class="btn btn-small btn-gold char-unlock-btn" data-unlock="' + esc(r.id) + '" type="button">' + (r.id === 'snowman' ? '100 金币解锁' : (r.id === 'armor' ? '125 金币 + 装甲×1 解锁' : (r.id === 'lava' ? '150 金币解锁' : (r.id === 'zombie' ? '450 金币 + 黑暗半固体×1 解锁' : (r.id === 'zombiePro' ? '900 金币 + 黑暗半固体×2 解锁' : '解锁角色'))))) + '</button></div>';
       } else {
         actionHtml = '<div class="char-action"><div class="char-action-row"><span class="char-lineup-tag">' + (isMain ? ('⭐ 主战' + (lineCount > 1 ? ' ×' + lineCount : '')) : (inLine ? '✅ 已上阵 ×' + lineCount : '未上阵')) + '</span>' +
           '<button class="btn btn-small btn-ice char-lineup-btn" data-lineup="' + esc(r.id) + '" type="button" title="再上阵一名（可重复，直到阵容上限）">上阵 +1</button></div></div>';
@@ -1070,6 +1071,14 @@
     updateSpeedBtn(b);
   }
 
+  function clampSpeed(v) {
+    var n = Math.round(Number(v) || 1);
+    return clamp(n, 1, 5);
+  }
+  function nextSpeed(v) {
+    var n = clampSpeed(v);
+    return n >= 5 ? 1 : n + 1;
+  }
   function battleCanControlSpeed(b) {
     return !!b && !b.finished && !b.settled;
   }
@@ -1082,37 +1091,37 @@
     var shown = can ? battleShownSpeed(b) : 1;
     var label = '⏩ ' + shown + '×';
     if (btn.textContent !== label) btn.textContent = label;
-    btn.classList.toggle('on', shown === 2);
+    btn.classList.toggle('on', shown > 1);
     btn.classList.remove('locked');
-    btn.setAttribute('aria-pressed', shown === 2 ? 'true' : 'false');
-    btn.title = can ? '点击切换 1× / 2× 速度（联机时全房间同步）' : '当前对局不可切换倍速';
+    btn.setAttribute('aria-pressed', shown > 1 ? 'true' : 'false');
+    btn.title = can ? '点击循环切换 1× → 2× → 3× → 4× → 5×（联机时全房间同步）' : '当前对局不可切换倍速';
   }
   function setHostBattleSpeed(b, spd) {
-    spd = spd === 2 ? 2 : 1;
+    spd = clampSpeed(spd);
     var sess = b && b.session;
     if (!b || b.finished || b.settled) return;
     var changed = (b.speed || 1) !== spd;
     b.speed = spd;
     if (changed) b.hostSpeedRev = (b.hostSpeedRev || 0) + 1;
-    save.speed2x = spd === 2;
+    save.speedMul = spd;
     saveNow();
     updateSpeedBtn(b);
-    if (changed) battleToast(spd === 2 ? '⏩ 已切换为 2 倍速' : '已切回 1 倍速', '', 1000);
+    if (changed) battleToast(spd === 1 ? '已切回 1 倍速' : ('⏩ 已切换为 ' + spd + ' 倍速'), '', 1000);
     if (sess && sess.client && sess.client.isOpen() && sess.roomTopic) flushHostState(b);
   }
   function toggleBattleSpeed() {
     var b = battle;
     if (!b || b.finished || b.settled) return;
-    var target = battleShownSpeed(b) === 2 ? 1 : 2;
+    var target = nextSpeed(battleShownSpeed(b));
     if (b.type === 'guest') {
       var sess = b.session;
       b.remoteSpeed = target; // 乐观更新，等房主 state 广播确认全房间速度
       b.speedPending = { spd: target, baseRev: b.hostSpeedRev || 0, until: performance.now() + 1200, sentAt: performance.now(), startedAt: performance.now() };
-      save.speed2x = target === 2;
+      save.speedMul = target;
       saveNow();
       SFX('click');
       updateSpeedBtn(b);
-      battleToast(target === 2 ? '⏩ 已切换到 2 倍速（全房间同步）' : '已切回 1 倍速（全房间同步）', '', 1000);
+      battleToast(target === 1 ? '已切回 1 倍速（全房间同步）' : ('⏩ 已切换到 ' + target + ' 倍速（全房间同步）'), '', 1000);
       if (sess && sess.client && sess.client.isOpen() && sess.roomTopic) {
         sess.client.publish(sess.roomTopic, { t: 'speed', from: sess.id, spd: target, baseRev: b.hostSpeedRev || 0, ts: Date.now() });
       }
@@ -1137,7 +1146,7 @@
       skill2Btn: $('btnSkill2'), skill2Name: $('skillBtnName2'), skill2Cd: $('skillCdText2'),
       respawn: $('pvpRespawn'), exit: $('btnExitBattle'), speedBtn: $('btnSpeed')
     };
-    b.speed = (b.type === 'single' || b.type === 'host') ? (save.speed2x ? 2 : 1) : 1;
+    b.speed = (b.type === 'single' || b.type === 'host') ? clampSpeed(save.speedMul) : 1;
     b.remoteSpeed = 1; b.hostSpeed = 1; b.hostSpeedRev = b.hostSpeedRev || 0;
     if (b.type === 'single') {
       b.dom.title.textContent = (b.config && b.config.bossRush) ? 'BOSS挑战' : ('单机 PVE · ' + (b.config.label || '自定义'));
@@ -1181,7 +1190,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.12.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.13.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -1226,6 +1235,7 @@
       else if (ev.type === 'shield') { battleToast('🛡 护盾展开 · 5 秒内减伤 75%', '', 1500); SFX('skill'); }
       else if (ev.type === 'skill' && ev.charId === 'lava') { battleToast('🔥 ' + (ev.name || '熔岩技能') + '！', '', 1400); SFX('skill'); }
       else if (ev.type === 'skill' && ev.charId === 'zombie') { battleToast('🧪 ' + (ev.name || '暗蚀技能') + '！', '', 1400); SFX('skill'); }
+      else if (ev.type === 'skill' && ev.charId === 'zombiePro') { battleToast('🩸 ' + (ev.name || 'PRO 技能') + '！', '', 1400); SFX('skill'); }
       else if (ev.type === 'pvpKill') {
         if (ev.killer === b.myId) { battleToast('你击败了对手！', 'gold', 1300); SFX('coin'); }
         else if (ev.victim === b.myId) { battleToast('你被击败了，即将复活…', 'warn', 1500); SFX('hit'); }
@@ -1613,7 +1623,7 @@
             if (sess.phase === 'battle' && !sess.guestGone && battle && battle.session === sess) {
               // 忽略基于旧房主速度版本的过期重发，避免覆盖房主刚手动切换的速度
               if (m.baseRev == null || m.baseRev === (battle.hostSpeedRev || 0)) {
-                setHostBattleSpeed(battle, m.spd === 2 ? 2 : 1);
+                setHostBattleSpeed(battle, clampSpeed(m.spd));
               }
             }
           } else if (m.t === 'leave') {
@@ -2006,7 +2016,7 @@
     b.target = m.s; b.lastStateRecv = performance.now();
     if (m.rev != null) b.hostSpeedRev = m.rev;
     if (m.spd) {
-      var spd = m.spd === 2 ? 2 : 1;
+      var spd = clampSpeed(m.spd);
       b.hostSpeed = spd;
       var pend = b.speedPending;
       if (pend) {
@@ -2428,7 +2438,7 @@
     if (mats.length) {
       matHtml = mats.map(function (mm) {
         var mname = mm.material || '装甲';
-        var hint = mname === '黑暗半固体' ? '已放入材料，可用于解锁「尸变剑士1.0 ASD 研究体」' : '已放入材料，可用于解锁「盔甲」';
+        var hint = mname === '黑暗半固体' ? '已放入材料，可用于解锁「尸变剑士1.0 ASD 研究体」（×1）或「尸变剑士1.2 PRO」（×2）' : '已放入材料，可用于解锁「盔甲」';
         var mcol = mname === '黑暗半固体' ? '#c7a6ff' : '#9fe8ff';
         return '<div class="reward-item"><span class="reward-val" style="color:' + mcol + '">+' + (mm.amount || 1) + ' ' + esc(mname) + '</span><span style="font-size:11.5px;color:var(--muted)">' + hint + '</span></div>';
       }).join('');
@@ -2519,11 +2529,11 @@
     }
     html += '<div class="inv-section-title">🧩 材料（击败 BOSS：25% 掉「装甲」×1 · 45% 掉「黑暗半固体」×1，可同时掉落）</div>';
     if (!matKeys.length) {
-      html += '<div class="inv-empty">还没有材料。<br>去「大局」或「无尽」击败 BOSS：25% 概率掉「装甲」×1（125 金币 + 装甲×1 解锁「盔甲」）；45% 概率掉「黑暗半固体」×1（450 金币 + 黑暗半固体×1 解锁「尸变剑士1.0 ASD 研究体」）。</div>';
+      html += '<div class="inv-empty">还没有材料。<br>去「大局」或「无尽」击败 BOSS：25% 概率掉「装甲」×1（125 金币 + 装甲×1 解锁「盔甲」）；45% 概率掉「黑暗半固体」×1（450 金币 + 黑暗半固体×1 解锁「尸变剑士1.0 ASD 研究体」；900 金币 + 黑暗半固体×2 解锁「尸变剑士1.2 PRO」）。</div>';
     } else {
       html += '<div class="inv-list">' + matKeys.map(function (k) {
         var meta = k === '黑暗半固体'
-          ? { rate: '45%', hint: ' · 解锁「尸变剑士1.0 ASD 研究体」需要 黑暗半固体×1 + 450 金币', col: '#c7a6ff' }
+          ? { rate: '45%', hint: ' · 解锁「尸变剑士1.0 ASD 研究体」需要 ×1 + 450 金币；解锁「尸变剑士1.2 PRO」需要 ×2 + 900 金币', col: '#c7a6ff' }
           : (k === '装甲' ? { rate: '25%', hint: ' · 解锁「盔甲」需要 装甲×1 + 125 金币', col: '#9fe8ff' } : { rate: '—', hint: '', col: '#9fe8ff' });
         return '<div class="inv-item"><div class="inv-ico">🧩</div><div class="inv-main"><div class="inv-name">' + esc(k) + '<span class="inv-tag" style="color:' + meta.col + '">材料</span></div><div class="inv-stats">BOSS 掉落（' + meta.rate + '）' + meta.hint + '</div></div><div class="reward-val" style="color:' + meta.col + '">×' + save.materials[k] + '</div></div>';
       }).join('') + '</div>';
@@ -2551,7 +2561,7 @@
         '<li>手机：拖动左下摇杆移动，角色会自动瞄准普攻；右下按钮释放技能。</li>' +
         '<li>电脑：WASD / 方向键移动，空格或 J 放技能 1，Q 或 E 放技能 2。</li>' +
         '<li>单机 PVE 里阵亡，或点「退出并结算」主动离开，都会按当前击杀与进度结算奖励，不会白打。</li>' +
-        '<li>战斗界面右上角「⏩」按钮可切换 1× / 2× 速度；单机与联机对局内都能用，联机时全房间速度同步。</li>' +
+        '<li>战斗界面右上角「⏩」按钮循环切换 <b>1× → 2× → 3× → 4× → 5× → 1×</b>；单机与联机对局内都能用，联机时全房间速度同步。</li>' +
         '</ul>'
     },
     {
@@ -2580,7 +2590,7 @@
       title: '角色与双技能',
       html: '<ul>' +
         '<li>免费角色：弓箭手（远程）、剑士（均衡）、前锋（近战突击）。</li>' +
-        '<li>雪人：100 金币解锁；盔甲：125 金币 + 装甲×1 解锁（装甲由 BOSS 25% 掉落）；熔岩弓箭手：150 金币解锁；尸变剑士1.0 ASD 研究体：450 金币 + 黑暗半固体×1 解锁（黑暗半固体由 BOSS 45% 掉落）。</li>' +
+        '<li>雪人：100 金币解锁；盔甲：125 金币 + 装甲×1 解锁（装甲由 BOSS 25% 掉落）；熔岩弓箭手：150 金币解锁；尸变剑士1.0 ASD 研究体：450 金币 + 黑暗半固体×1 解锁；<b>尸变剑士1.2 PRO 正式品：900 金币 + 黑暗半固体×2 解锁</b>（黑暗半固体由 BOSS 45% 掉落）。</li>' +
         '<li><b>雪人技能 1「雪球狂砸」</b>：持续 5 秒，每秒 2 发共 10 发雪球，自动砸向周围敌人。</li>' +
         '<li><b>雪人技能 2「极寒暴雪」</b>：召唤暴雪，持续伤害并减速冻结范围内的敌人。</li>' +
         '<li><b>盔甲技能 1「旋劈」</b>：360° 旋转劈砍周围所有敌人并击退（半径 118）。</li>' +
@@ -2589,6 +2599,8 @@
         '<li><b>熔岩弓箭手技能 2「熔岩爆裂」</b>：射出熔岩巨弹，命中或飞行结束时爆炸（半径 100），造成 48 点范围伤害并击退。</li>' +
         '<li><b>尸变剑士1.0 ASD 研究体技能 1「腐化回旋斩」</b>：360° 暗蚀斩击（半径 126），造成 46 点伤害并减速 2 秒，回复造成伤害的 25% 生命。</li>' +
         '<li><b>尸变剑士1.0 ASD 研究体技能 2「ASD 暴走」</b>：6 秒内移速 +30%、攻速 +35%，普攻吸取 20% 伤害回血，并立即回复 12% 最大生命。</li>' +
+        '<li><b>尸变剑士1.2 PRO 技能 1「血蚀风暴」</b>：360° 血蚀风暴（半径 140），58 点暗蚀伤害并击退、减速 2.4 秒，回复造成伤害的 32% 生命。</li>' +
+        '<li><b>尸变剑士1.2 PRO 技能 2「PRO 超频」</b>：起手对 150 范围释放冲击波（玩家眩晕 0.6 秒），随后 8 秒移速 +45%、攻速 +50%、普攻吸血 30%，并立即回复 16% 最大生命。</li>' +
         '</ul>'
     },
     {
@@ -3227,7 +3239,7 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.12.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.13.0');
     renderHome();
     initAccount();
     startHomeAnim();

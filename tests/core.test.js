@@ -23,7 +23,7 @@ function runSim(sim, maxT, step, onTick) {
 
 console.log('== 角色与配置 ==');
 test('角色表：免费 弓箭手/剑士/前锋，雪人/盔甲/熔岩弓箭手为解锁角色', () => {
-  assert.deepStrictEqual(Core.CHAR_ORDER, ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie']);
+  assert.deepStrictEqual(Core.CHAR_ORDER, ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie', 'zombiePro']);
   assert.strictEqual(Core.CHARACTERS.archer.name, '弓箭手');
   assert.strictEqual(Core.CHARACTERS.swordsman.name, '剑士');
   assert.strictEqual(Core.CHARACTERS.vanguard.name, '前锋');
@@ -47,6 +47,15 @@ test('角色表：免费 弓箭手/剑士/前锋，雪人/盔甲/熔岩弓箭手
   assert.strictEqual(Core.CHARACTERS.zombie.skillName, '腐化回旋斩');
   assert.strictEqual(Core.CHARACTERS.zombie.skill2Name, 'ASD 暴走');
   assert.ok(Core.CHARACTERS.zombie.skillCd > 0 && Core.CHARACTERS.zombie.skill2Cd > 0);
+  assert.strictEqual(Core.CHARACTERS.zombiePro.name, '尸变剑士1.2 PRO');
+  assert.strictEqual(Core.CHARACTERS.zombiePro.title, '正式品 · 暗蚀完成体');
+  assert.strictEqual(Core.CHARACTERS.zombiePro.free, false);
+  assert.strictEqual(Core.CHARACTERS.zombiePro.role, '近战');
+  assert.strictEqual(Core.CHARACTERS.zombiePro.skillName, '血蚀风暴');
+  assert.strictEqual(Core.CHARACTERS.zombiePro.skill2Name, 'PRO 超频');
+  assert.ok(Core.CHARACTERS.zombiePro.hp > Core.CHARACTERS.zombie.hp, 'PRO 血量应高于 1.0');
+  assert.ok(Core.CHARACTERS.zombiePro.atk > Core.CHARACTERS.zombie.atk, 'PRO 攻击应高于 1.0');
+  assert.ok(Core.CHARACTERS.zombiePro.atkCd < Core.CHARACTERS.zombie.atkCd, 'PRO 攻速应快于 1.0');
 });
 test('小局 = 5 波 × 2 = 10 小兵、无 BOSS', () => {
   const c = Core.sanitizePveConfig({ id: 'small' });
@@ -709,6 +718,71 @@ test('尸变剑士技能2「ASD 暴走」：6 秒移速 +30%、攻速 +35%、普
   p.hp = 100000; p.maxHp = 100000; p.x = 450; p.y = 300; enemy.x = 900; enemy.y = 800; enemy.hp = 100000;
   for (let i = 0; i < 190; i++) { sim.update(1 / 30); sim.drainEvents(); }
   assert.strictEqual(p.rageTimer, 0, '6 秒后暴走应结束');
+});
+
+
+console.log('== v2.13 新角色：尸变剑士1.2 PRO（正式品） ==');
+test('PRO 技能1「血蚀风暴」：半径 140、58 点伤害、减速 2.4 秒、吸血 32%、独立冷却', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 71, charId: 'zombiePro' });
+  const p = sim.players[0];
+  const enemy = sim.enemies[0];
+  assert.strictEqual(p.charId, 'zombiePro');
+  p.atkTimer = 99;
+  p.hp = 60; p.maxHp = 168;
+  enemy.x = p.x + 78; enemy.y = p.y; enemy.hp = 900; enemy.maxHp = 900;
+  const hp0 = enemy.hp;
+  sim.setInput('local', { mx: 0, my: 0, skill: true });
+  sim.update(1 / 30);
+  const evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.charId === 'zombiePro' && e.name === '血蚀风暴'), '应释放血蚀风暴');
+  assert.ok(evs.some(e => e.type === 'aoe' && e.kind === 'bloodStorm' && e.radius === 140), '应有半径 140 的血蚀风暴特效');
+  assert.ok(hp0 - enemy.hp >= 50, '范围内敌人应受到约 58 点伤害，实际 ' + (hp0 - enemy.hp));
+  assert.ok(enemy.slowTimer > 2.2 && Math.abs(enemy.slowMul - 0.38) < 1e-9, '命中敌人应减速 2.4 秒（减速 62%）');
+  assert.ok(evs.some(e => e.type === 'heal' && e.id === 'local' && e.amount > 0), '造成伤害应触发吸血回复事件');
+  assert.ok(p.hp > 60, '吸血应回复生命，当前 ' + p.hp);
+  assert.ok(p.skillTimer > 8, '血蚀风暴应进入冷却');
+  assert.strictEqual(p.skill2Timer, 0, '技能1不应占用技能2冷却');
+});
+test('PRO 技能2「PRO 超频」：冲击波 + 8 秒移速 45% / 攻速 50% / 普攻吸血 30% / 回血 16%，快照同步', () => {
+  const sim = makePveSim({ id: 'custom', waves: 1, perWave: 1, bossEvery: 0 }, { seed: 72, charId: 'zombiePro' });
+  const p = sim.players[0];
+  const enemy = sim.enemies[0];
+  p.hp = 1000; p.maxHp = 2000; p.atkTimer = 99;
+  enemy.hp = 100000; enemy.maxHp = 100000;
+  enemy.x = p.x + 90; enemy.y = p.y;
+  const ehp0 = enemy.hp;
+  sim.setInput('local', { mx: 0, my: 0, skill2: true });
+  sim.update(1 / 30);
+  let evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'skill' && e.charId === 'zombiePro' && e.name === 'PRO 超频'), '应释放 PRO 超频');
+  assert.ok(evs.some(e => e.type === 'aoe' && e.kind === 'overclock' && e.radius === 150), '应有半径 150 的超频冲击波');
+  assert.ok(enemy.hp < ehp0, '冲击波应对范围内敌人造成伤害');
+  assert.ok(evs.some(e => e.type === 'rage' && e.id === 'local' && e.pro === true), '应有 PRO 超频状态事件');
+  assert.ok(evs.some(e => e.type === 'heal' && e.amount >= 320), '超频应立即回复 16% 最大生命（320）');
+  assert.ok(p.rageTimer > 7.8, '超频应持续约 8 秒');
+  assert.ok(p.skill2Timer > 14, 'PRO 超频应进入独立冷却');
+  assert.strictEqual(p.skillTimer, 0, '技能2不应占用技能1冷却');
+  assert.ok(sim.snapshot(false).players[0].rageTimer > 7.8, '快照应同步超频剩余时间');
+  // 移速 +45%
+  const x0 = p.x;
+  sim.setInput('local', { mx: 1, my: 0 });
+  sim._updatePlayers(0.1);
+  const moved = p.x - x0;
+  assert.ok(moved > 195 * 1.4 * 0.1, '超频移速应明显高于基础移速，实际移动 ' + moved.toFixed(1));
+  // 普攻：攻速 +50% 且吸血 30%
+  p.x = enemy.x - 70; p.y = enemy.y; p.facing = 0; p.atkTimer = 0; p.hp = 1000; p.maxHp = 2000;
+  enemy.slowTimer = 0;
+  const ehp1 = enemy.hp, php1 = p.hp;
+  sim._doBasicAttack(p, 0);
+  assert.ok(Math.abs(p.atkTimer - p.atkCd / 1.5) < 1e-6, '超频普攻冷却应为基础冷却 / 1.5');
+  assert.ok(enemy.hp < ehp1, '超频普攻应命中敌人');
+  assert.ok(p.hp > php1, '超频普攻应吸取 30% 伤害回血');
+  evs = sim.drainEvents();
+  assert.ok(evs.some(e => e.type === 'slash' && e.kind === 'proSword'), '普攻应有 PRO 专属斩击特效');
+  // 8 秒后结束
+  p.hp = 100000; p.maxHp = 100000; p.x = 450; p.y = 300; enemy.x = 900; enemy.y = 800; enemy.hp = 100000;
+  for (let i = 0; i < 260; i++) { sim.update(1 / 30); sim.drainEvents(); }
+  assert.strictEqual(p.rageTimer, 0, '8 秒后超频应结束');
 });
 
 console.log('\n通过 ' + passed + ' 项测试');

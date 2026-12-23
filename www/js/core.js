@@ -71,10 +71,19 @@
       desc: '450 金币 + 黑暗半固体×1 解锁 · 暗蚀双技能近战：腐化回旋斩 + ASD 暴走。',
       skillDesc: '360° 腐化回旋斩（半径 126），造成 46 点暗蚀伤害并减速敌人 2 秒，回复造成伤害的 25% 生命。',
       skill2Desc: '进入 6 秒 ASD 暴走：移速 +30%、攻速 +35%，普攻吸取 20% 伤害转化为生命，并立即回复 12% 最大生命。'
+    },
+    zombiePro: {
+      id: 'zombiePro', name: '尸变剑士1.2 PRO', title: '正式品 · 暗蚀完成体', role: '近战', free: false,
+      color: '#b388ff', accent: '#2a0f52', hp: 168, speed: 196, atk: 30, atkCd: 0.46, range: 100,
+      skillName: '血蚀风暴', skillCd: 8.5,
+      skill2Name: 'PRO 超频', skill2Cd: 15,
+      desc: '900 金币 + 黑暗半固体×2 解锁 · 尸变剑士正式品：风暴吸血 + 超频爆发。',
+      skillDesc: '360° 血蚀风暴（半径 140），造成 58 点暗蚀伤害并击退、减速 2.4 秒，回复造成伤害的 32% 生命。',
+      skill2Desc: '起手对周围 150 范围释放冲击波（眩晕玩家 0.6 秒），随后进入 8 秒 PRO 超频：移速 +45%、攻速 +50%、普攻吸血 30%，并回复 16% 最大生命。'
     }
   };
-  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie'];
-  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie'];
+  var CHAR_ORDER = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie', 'zombiePro'];
+  var ARCHETYPES = ['archer', 'swordsman', 'vanguard', 'snowman', 'armor', 'lava', 'zombie', 'zombiePro'];
 
   /* ---------- 装备 ---------- */
   var RARITIES = {
@@ -620,6 +629,16 @@
         if (zHit > 0) this._healPlayer(p, Math.round(zHit * 0.2));
         p.atkTimer = p.atkCd / 1.35;
       }
+    } else if (p.charId === 'zombiePro') {
+      // 尸变剑士1.2 PRO：血蚀斩击（比 1.0 更宽更痛），PRO 超频期间攻速 +50% 并吸取 30% 伤害
+      var halfP = 1.0;
+      var ragingP = p.rageTimer > 0;
+      this.events.push({ type: 'slash', x: p.x, y: p.y, angle: ang, range: p.range + 10, arc: halfP * 2, kind: 'proSword' });
+      var pHit = this._coneHit(p, ang, p.range + 8, halfP, p.atk, 10, 0);
+      if (ragingP) {
+        if (pHit > 0) this._healPlayer(p, Math.round(pHit * 0.3));
+        p.atkTimer = p.atkCd / 1.5;
+      }
     } else { // vanguard
       var halfV = 0.72;
       this.events.push({ type: 'slash', x: p.x, y: p.y, angle: ang, range: p.range + 6, arc: halfV * 2, kind: 'spear' });
@@ -733,6 +752,28 @@
       }
       if (zTotal > 0) this._healPlayer(p, Math.round(zTotal * 0.25));
       this.events.push({ type: 'aoe', x: p.x, y: p.y, radius: zr, kind: 'zombieWhirl' });
+    } else if (p.charId === 'zombiePro') {
+      // 血蚀风暴：半径 140 的暗蚀风暴，伤害 / 击退 / 减速 / 吸血 32%
+      var pr = 140;
+      var pTargets = this.mode === 'pvp' ? this.players : this.enemies;
+      var pTotal = 0;
+      for (var pi = 0; pi < pTargets.length; pi++) {
+        var pt = pTargets[pi];
+        if (pt === p || !pt.alive || pt.left) continue;
+        if (this.mode === 'pvp' && pt.team === p.team) continue;
+        if (dist(p.x, p.y, pt.x, pt.y) <= pr + pt.r) {
+          pTotal += this._dealDamage(pt, p.atk * (58 / 30), p);
+          if (pt.alive) {
+            pt.slowTimer = Math.max(pt.slowTimer, 2.4);
+            pt.slowMul = Math.max(pt.slowMul, 0.38);
+            var pa = Math.atan2(pt.y - p.y, pt.x - p.x);
+            pt.x = clamp(pt.x + Math.cos(pa) * 22, pt.r, WORLD.w - pt.r);
+            pt.y = clamp(pt.y + Math.sin(pa) * 22, pt.r, WORLD.h - pt.r);
+          }
+        }
+      }
+      if (pTotal > 0) this._healPlayer(p, Math.round(pTotal * 0.32));
+      this.events.push({ type: 'aoe', x: Math.round(p.x), y: Math.round(p.y), radius: pr, kind: 'bloodStorm' });
     } else if (p.charId === 'lava') {
       // 熔岩箭雨：在目标位置召唤持续 4.5 秒的熔岩火雨（每 0.55 秒灼烧一次）
       var lavaR = 105, lavaDur = 4.5;
@@ -789,6 +830,31 @@
       this.events.push({ type: 'skill', x: p.x, y: p.y, charId: 'zombie', name: c.skill2Name, angle: ang });
       this.events.push({ type: 'rage', id: p.id, x: Math.round(p.x), y: Math.round(p.y), duration: 6 });
       this._healPlayer(p, Math.round(p.maxHp * 0.12));
+      return;
+    }
+    if (p.charId === 'zombiePro') {
+      // PRO 超频：起手 150 范围冲击波（玩家眩晕 0.6 秒），随后 8 秒移速 +45% / 攻速 +50% / 普攻吸血 30%
+      p.skill2Timer = c.skill2Cd * p.cdMul;
+      p.rageTimer = 8.0;
+      p.facing = ang;
+      this.events.push({ type: 'skill', x: p.x, y: p.y, charId: 'zombiePro', name: c.skill2Name, angle: ang });
+      var shockR = 150;
+      var sTargets = this.mode === 'pvp' ? this.players : this.enemies;
+      for (var si = 0; si < sTargets.length; si++) {
+        var st = sTargets[si];
+        if (st === p || !st.alive || st.left) continue;
+        if (this.mode === 'pvp' && st.team === p.team) continue;
+        if (dist(p.x, p.y, st.x, st.y) <= shockR + st.r) {
+          this._dealDamage(st, p.atk, p);
+          if (st.alive) {
+            if (st.kind === 'player') st.stunTimer = Math.max(st.stunTimer, 0.6);
+            else { st.slowTimer = Math.max(st.slowTimer, 1.6); st.slowMul = Math.max(st.slowMul, 0.5); }
+          }
+        }
+      }
+      this.events.push({ type: 'aoe', x: Math.round(p.x), y: Math.round(p.y), radius: shockR, kind: 'overclock' });
+      this.events.push({ type: 'rage', id: p.id, x: Math.round(p.x), y: Math.round(p.y), duration: 8, pro: true });
+      this._healPlayer(p, Math.round(p.maxHp * 0.16));
       return;
     }
     if (p.charId === 'lava') {
@@ -865,6 +931,9 @@
         } else if (p.charId === 'zombie') {
           if (p.skill2Timer <= 0 && (d < 190 || p.hp < p.maxHp * 0.7)) p.skill2Queued = true;
           if (p.skillTimer <= 0 && d < 175) p.skillQueued = true;
+        } else if (p.charId === 'zombiePro') {
+          if (p.skill2Timer <= 0 && (d < 205 || p.hp < p.maxHp * 0.75)) p.skill2Queued = true;
+          if (p.skillTimer <= 0 && d < 190) p.skillQueued = true;
         } else if (p.skillTimer <= 0) {
           if (d < c.range + 46) p.skillQueued = true;
         }
@@ -998,7 +1067,7 @@
       // 移动（AI 使用 aiInput）
       var mx = p.ai ? p.aiInput.mx : p.input.mx;
       var my = p.ai ? p.aiInput.my : p.input.my;
-      var rageSpeed = (p.charId === 'zombie' && p.rageTimer > 0) ? 1.3 : 1;
+      var rageSpeed = (p.rageTimer > 0) ? (p.charId === 'zombiePro' ? 1.45 : (p.charId === 'zombie' ? 1.3 : 1)) : 1;
       var speed = p.speed * rageSpeed * (p.slowTimer > 0 ? (1 - p.slowMul) : 1);
       if (stunned) { mx = 0; my = 0; }
       p.vx = mx * speed; p.vy = my * speed;
