@@ -133,6 +133,15 @@
       <div id="equipStats" class="equip-stats"></div>
     </section>
 
+    <section class="card account-card" id="accountCard">
+      <div class="section-head">
+        <h3>👤 账号与云存档</h3>
+        <span class="acct-status" id="acctStatus"><i class="dot dot-wait"></i>未登录 · 本机游客存档</span>
+      </div>
+      <div id="acctBody" class="acct-body"></div>
+      <p class="tiny-note">注册后本机存档会用你的密码 <b>加密</b> 后上传到免费云存储（云端只有密文，没有密码谁也解不开）；换手机 / 换电脑输入同一个账号 + 密码即可继续玩，进度自动同步。<b>密码忘记无法找回</b>，但本机存档始终保留。</p>
+    </section>
+
     <section class="card chat-card" id="chatCard">
       <div class="section-head">
         <h3>💬 大厅聊天</h3>
@@ -177,7 +186,7 @@
 
   <footer class="footer">
     <span id="serverStatus" class="server-status"><i class="dot dot-wait"></i>正在检测公共联机中继…</span>
-    <span class="footer-right"><span id="footerVer">v2.11.0</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
+    <span class="footer-right"><span id="footerVer">v2.12.0</span> · 单机可离线游玩 · 公共免费中继随机匹配</span>
     <button id="btnMute" class="btn btn-mini btn-ghost" type="button" title="音效开关">🔊 音效</button>
   </footer>
 </div>
@@ -238,6 +247,7 @@
 <script src="js/core.js"></script>
 <script src="js/render.js"></script>
 <script src="js/net.js"></script>
+<script src="js/cloud.js"></script>
 <script src="js/config.js"></script>
 <script src="js/app.js"></script>
 </body>

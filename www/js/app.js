@@ -113,6 +113,7 @@
   }
   function saveNow() {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
+    markSaveDirty();
   }
   var save = loadSave();
   function bossRushDailyState() {
@@ -577,8 +578,406 @@
     var muteBtn = $('btnMute');
     if (muteBtn) muteBtn.textContent = save.muted ? '🔇 静音' : '🔊 音效';
   }
+  /* ============================================================
+   * 账号与云存档（跨端登录）
+   * 账号密码只在本机参与加密；云端只存密文，换端输入账号 + 密码即可取回
+   * ============================================================ */
+  var Cloud = window.FrostCloud;
+  var ACCT_KEY = 'frost_arena_accounts_v1';
+  var ACCT_SAVES_KEY = 'frost_arena_acct_saves_v1';
+  var GUEST_KEY = 'frost_arena_guest_v1';
+  var ACCT_ITER = 30000;
+
+  function readJSON(key, fallback) {
+    try { var raw = localStorage.getItem(key); if (raw) { var d = JSON.parse(raw); if (d && typeof d === 'object') return d; } } catch (e) {}
+    return fallback;
+  }
+  function writeJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) { return false; }
+  }
+  function ftErr(code, msg) { var e = new Error(msg); e.code = code; return e; }
+
+  var acct = (function () {
+    var a = readJSON(ACCT_KEY, null);
+    if (!a || typeof a !== 'object') a = { current: null, list: [] };
+    if (!Array.isArray(a.list)) a.list = [];
+    a.list = a.list.filter(function (x) { return x && x.id && x.name && x.salt; });
+    if (a.current && !a.list.some(function (x) { return x.id === a.current; })) a.current = null;
+    return a;
+  })();
+  function saveAcct() { writeJSON(ACCT_KEY, acct); }
+  function currentAccount() {
+    if (!acct.current) return null;
+    return acct.list.filter(function (x) { return x.id === acct.current; })[0] || null;
+  }
+  function acctSaves() { return readJSON(ACCT_SAVES_KEY, {}); }
+  function setAcctSave(id, sv) {
+    if (!id || !sv) return;
+    var m = acctSaves();
+    try { m[id] = JSON.parse(JSON.stringify(sv)); } catch (e) { return; }
+    writeJSON(ACCT_SAVES_KEY, m);
+  }
+  function snapshotForCloud() {
+    var out;
+    try { out = JSON.parse(JSON.stringify(save)); } catch (e) { out = {}; }
+    var a = currentAccount();
+    if (a) out.name = String(a.name || out.name || '').slice(0, 12);
+    out.cloudSavedAt = Date.now();
+    return out;
+  }
+  function timeAgo(ts) {
+    if (!ts) return '尚未同步';
+    var d = Math.max(0, Date.now() - ts), m = Math.floor(d / 60000);
+    if (m < 1) return '刚刚同步';
+    if (m < 60) return m + ' 分钟前同步';
+    var h = Math.floor(m / 60);
+    if (h < 24) return h + ' 小时前同步';
+    return Math.floor(h / 24) + ' 天前同步';
+  }
+
+  /* --- 云同步状态 --- */
+  var syncState = { timer: 0, busy: false, dirty: false, lastErr: '' };
+  var acctNotice = null;
+  function setAcctStatus(text, cls) {
+    var el = $('acctStatus'); if (!el) return;
+    el.className = 'acct-status' + (cls ? ' ' + cls : '');
+    var dot = cls === 'ok' ? 'dot-ok' : (cls === 'err' ? 'dot-offline' : (cls === 'busy' ? 'dot-wait' : 'dot-wait'));
+    el.innerHTML = '<i class="dot ' + dot + '"></i>' + esc(text);
+  }
+  function updateAcctMeta() {
+    var el = $('acctMeta'); if (!el) return;
+    var a = currentAccount();
+    if (!a) { el.textContent = ''; return; }
+    el.textContent = '账号 ID ' + a.id.slice(0, 8) + '… · ' + timeAgo(a.lastSync);
+  }
+  function markSaveDirty() {
+    if (!acct.current) return;
+    syncState.dirty = true;
+    scheduleAutoSync();
+  }
+  function scheduleAutoSync(delay) {
+    if (!acct.current) return;
+    if (syncState.timer) clearTimeout(syncState.timer);
+    // 防抖 4.5 秒 + 最短间隔 20 秒，避免公共免费云存储被高频小改动刷爆（免费额度 1 万次/24h）
+    var wait = delay || 4500;
+    if (syncState.lastPushAt) wait = Math.max(wait, (syncState.lastPushAt + 20000) - Date.now());
+    if (wait < 0) wait = 0;
+    syncState.timer = setTimeout(function () { syncState.timer = 0; acctPush(true); }, wait);
+  }
+  function acctFail(e) {
+    var code = (e && e.code) || '';
+    var msg = (e && e.message) || '操作失败，请稍后再试';
+    if (code === 'BAD_PWD') { setAcctStatus('密码错误', 'err'); toast('密码错误，请重试', 'err'); SFX('hit'); return; }
+    if (code === 'NETWORK' || code === 'TIMEOUT' || code === 'SERVER' || code === 'RATE' || code === 'DENIED') {
+      msg = '云存档服务不可达 · 检查网络后重试（单机存档不受影响）';
+    }
+    setAcctStatus(msg, 'err');
+    toast(msg, 'err');
+    SFX('hit');
+  }
+  function busyThen(msg, fn) {
+    setAcctStatus(msg, 'busy');
+    return new Promise(function (res) { setTimeout(res, 40); }).then(fn);
+  }
+
+  /* --- 登录 / 注册 / 退出 --- */
+  function commitAccountLogin(a, keys, remoteSave) {
+    if (acct.current && acct.current !== a.id) setAcctSave(acct.current, save);
+    else if (!acct.current) writeJSON(GUEST_KEY, save);
+    a.keys = Cloud.keysB64(keys);
+    a.lastSync = a.lastSync || 0;
+    var exist = acct.list.filter(function (x) { return x.id === a.id; })[0];
+    if (!exist) acct.list.push(a);
+    else Object.assign(exist, a);
+    acct.current = a.id;
+    saveAcct();
+    acctNotice = null;
+    var target = remoteSave || acctSaves()[a.id] || null;
+    if (!target) throw ftErr('EMPTY', '云端存档读取失败，请检查网络后重试');
+    var merged = Object.assign(defaultSave(), target);
+    merged.name = String(a.name).slice(0, 12);
+    save = normalizeSave(merged);
+    saveNow();
+    renderHome();
+    renderAccount();
+    var src = remoteSave ? '云端存档' : '本机缓存存档';
+    setAcctStatus('已登录 · 已加载' + src, 'ok');
+    updateAcctMeta();
+    toast('👤 已登录「' + a.name + '」，已载入' + src + '，本机与云端自动同步', 'gold');
+    SFX('win');
+  }
+  function acctLogin(nameInput, pwd) {
+    if (!Cloud) { toast('账号模块未加载', 'err'); return; }
+    var vn = Cloud.validateName(nameInput); if (!vn.ok) { toast(vn.msg, 'err'); SFX('hit'); return; }
+    var vp = Cloud.validatePassword(pwd); if (!vp.ok) { toast(vp.msg, 'err'); SFX('hit'); return; }
+    var nm = vn.name, id = Cloud.accountId(nm);
+    var local = acct.list.filter(function (x) { return x.id === id; })[0] || null;
+    SFX('click');
+    busyThen('正在校验账号…', function () {
+      var doc = null;
+      var pre = (local && local.salt)
+        ? Cloud.cloud.pull(id).then(function (r) { doc = r.found ? r.doc : null; })
+            .catch(function () { doc = null; })
+        : Cloud.cloud.pull(id).then(function (r) {
+            if (!r.found) throw ftErr('NOT_FOUND', '该账号还没有云存档：先点「注册」创建，或检查账号名');
+            doc = r.doc;
+          });
+      return pre.then(function () {
+        var salt = (local && local.salt) || (doc && doc.salt);
+        var iter = (local && local.iter) || (doc && doc.iter) || ACCT_ITER;
+        if (!salt) throw ftErr('NO_SALT', '该账号云端数据异常，请重新注册');
+        var keys = Cloud.deriveKeys(pwd, salt, iter);
+        var ver = Cloud.b64(keys.ver);
+        var expect = (local && local.ver) || (doc && doc.ver);
+        if (expect && expect !== ver) throw ftErr('BAD_PWD', '密码错误');
+        var remoteSave = null;
+        if (doc) {
+          try { remoteSave = Cloud.openData(doc, keys); }
+          catch (e) {
+            if (e.code === 'BAD_TAG') throw ftErr('BAD_TAG', '云端存档校验失败（可能被其他设备覆盖或数据损坏）');
+            throw e;
+          }
+        }
+        return { id: id, name: nm, salt: salt, iter: iter, keys: keys, remoteSave: remoteSave, docTs: (doc && doc.ts) || 0 };
+      });
+    }).then(function (r) {
+      var a = { id: r.id, name: r.name, salt: r.salt, iter: r.iter, ver: Cloud.b64(r.keys.ver), createdAt: Date.now() };
+      commitAccountLogin(a, r.keys, r.remoteSave);
+      if (!r.docTs) setAcctStatus('已登录 · 云端暂无存档，正在上传本机存档', 'busy');
+      acctPush(true);
+    }).catch(acctFail);
+  }
+  function acctRegister(nameInput, pwd) {
+    if (!Cloud) { toast('账号模块未加载', 'err'); return; }
+    var vn = Cloud.validateName(nameInput); if (!vn.ok) { toast(vn.msg, 'err'); SFX('hit'); return; }
+    var vp = Cloud.validatePassword(pwd); if (!vp.ok) { toast(vp.msg, 'err'); SFX('hit'); return; }
+    var nm = vn.name, id = Cloud.accountId(nm);
+    if (acct.list.some(function (x) { return x.id === id; })) { toast('本机已有该账号，直接登录即可', 'err'); SFX('hit'); return; }
+    SFX('click');
+    busyThen('正在创建云端存档…', function () {
+      return Cloud.cloud.pull(id).then(function (r) {
+        if (r.found) throw ftErr('EXISTS', '账号名已被占用（可能在其他设备注册过），换个名字或直接登录');
+        var salt = Cloud.b64(Cloud.randBytes(16));
+        var keys = Cloud.deriveKeys(pwd, salt, ACCT_ITER);
+        var payload = snapshotForCloud();
+        payload.name = nm.slice(0, 12);
+        var sealed = Cloud.sealData(payload, keys);
+        var doc = {
+          v: 1, app: 'frost-arena', salt: salt, iter: ACCT_ITER,
+          ver: Cloud.b64(keys.ver), iv: sealed.iv, ct: sealed.ct, tag: sealed.tag, ts: Date.now()
+        };
+        return Cloud.cloud.push(id, doc).then(function () {
+          return { id: id, name: nm, salt: salt, keys: keys, payload: payload, ts: doc.ts };
+        });
+      });
+    }).then(function (r) {
+      if (acct.current) setAcctSave(acct.current, save);
+      else writeJSON(GUEST_KEY, save);
+      var a = { id: r.id, name: r.name, salt: r.salt, iter: r.iter, ver: Cloud.b64(r.keys.ver), createdAt: Date.now(), lastSync: Date.now() };
+      var exist = acct.list.filter(function (x) { return x.id === a.id; })[0];
+      if (exist) Object.assign(exist, a); else acct.list.push(a);
+      acct.list.forEach(function (x) { x.keys = x.id === a.id ? Cloud.keysB64(r.keys) : x.keys; });
+      acct.current = a.id;
+      saveAcct();
+      save.name = r.name.slice(0, 12);
+      save.cloudSavedAt = r.ts;
+      saveNow();
+      syncState.dirty = false;
+      renderHome();
+      renderAccount();
+      setAcctStatus('已登录 · 云存档已上传', 'ok');
+      updateAcctMeta();
+      toast('🎉 账号「' + r.name + '」创建成功！本机存档已加密上传，换设备输入同名账号 + 密码即可继续', 'gold');
+      SFX('win');
+    }).catch(acctFail);
+  }
+  function acctLogout() {
+    var a = currentAccount();
+    if (a) setAcctSave(a.id, save);
+    acct.current = null;
+    saveAcct();
+    syncState.dirty = false;
+    var g = readJSON(GUEST_KEY, null);
+    save = normalizeSave(Object.assign(defaultSave(), g || {}));
+    saveNow();
+    renderHome();
+    renderAccount();
+    setAcctStatus('未登录 · 本机游客存档', '');
+    toast('已退出登录，回到本机游客存档（云存档已保留）');
+    SFX('click');
+  }
+  function acctSwitch() {
+    var a = currentAccount();
+    if (a) setAcctSave(a.id, save);
+    acct.current = null;
+    saveAcct();
+    renderAccount();
+    setAcctStatus('未登录 · 请登录其他账号', '');
+    toast('已退出当前账号，输入其他账号名与密码即可登录切换');
+    var inp = $('acctName'); if (inp) inp.focus();
+  }
+  function acctPush(silent) {
+    var a = currentAccount();
+    if (!a || !Cloud) return Promise.resolve(false);
+    var keys = Cloud.keysFromB64(a.keys);
+    if (!keys) { if (!silent) toast('请重新登录后再同步', 'err'); return Promise.resolve(false); }
+    if (syncState.busy) { syncState.dirty = true; return Promise.resolve(false); }
+    syncState.busy = true; syncState.dirty = false;
+    setAcctStatus('正在上传云存档…', 'busy');
+    var payload = snapshotForCloud();
+    var sealed = Cloud.sealData(payload, keys);
+    var doc = {
+      v: 1, app: 'frost-arena', salt: a.salt, iter: a.iter || ACCT_ITER,
+      ver: Cloud.b64(keys.ver), iv: sealed.iv, ct: sealed.ct, tag: sealed.tag, ts: Date.now()
+    };
+    return Cloud.cloud.push(a.id, doc).then(function () {
+      syncState.busy = false;
+      syncState.lastPushAt = Date.now();
+      a.lastSync = Date.now(); saveAcct();
+      acctNotice = null;
+      save.cloudSavedAt = doc.ts;
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
+      setAcctStatus('已同步 · ' + timeAgo(a.lastSync), 'ok');
+      updateAcctMeta();
+      if (!silent) toast('☁ 云存档已上传（加密后存储）');
+      if (syncState.dirty) scheduleAutoSync(1500);
+      return true;
+    }, function (e) {
+      syncState.busy = false; syncState.dirty = true;
+      var msg = (e && e.message) || '网络异常';
+      setAcctStatus('同步失败：' + msg, 'err');
+      if (!silent) toast('上传失败：' + msg, 'err');
+      return false;
+    });
+  }
+  function acctPull() {
+    var a = currentAccount();
+    if (!a || !Cloud) return;
+    var keys = Cloud.keysFromB64(a.keys);
+    if (!keys) { toast('请重新登录后再恢复', 'err'); return; }
+    showConfirmModal({
+      title: '⬇ 从云端恢复存档？',
+      desc: '会用云端「' + a.name + '」的存档覆盖本机当前进度（金币、角色、装备、阵容全部以云端为准）。本机若有关键进度请先点「立即上传」。',
+      okText: '确认覆盖本机', cancelText: '取消',
+      onOk: function () {
+        closeModal();
+        busyThen('正在读取云存档…', function () { return Cloud.cloud.pull(a.id); })
+          .then(function (r) {
+            if (!r.found) throw ftErr('EMPTY', '云端没有该账号的存档');
+            var obj;
+            try { obj = Cloud.openData(r.doc, keys); }
+            catch (e) { throw ftErr('BAD_TAG', '云端存档校验失败（密码或数据异常）'); }
+            var merged = Object.assign(defaultSave(), obj);
+            merged.name = String(a.name).slice(0, 12);
+            merged.cloudSavedAt = Number(r.doc.ts || 0);
+            save = normalizeSave(merged);
+            saveNow();
+            a.lastSync = Date.now(); saveAcct();
+            renderHome(); renderAccount();
+            setAcctStatus('已从云端恢复 · ' + timeAgo(a.lastSync), 'ok');
+            updateAcctMeta();
+            toast('✅ 已从云端恢复存档', 'gold');
+            SFX('win');
+          }).catch(acctFail);
+      }
+    });
+  }
+
+  var acctSig = '';
+  function renderAccount(force) {
+    var body = $('acctBody'); if (!body) return;
+    var a = currentAccount();
+    var sig = a ? ('in|' + a.id + '|' + a.name) : ('out|' + acct.list.length);
+    if (!force && sig === acctSig && body.children.length) { updateAcctMeta(); return; }
+    acctSig = sig;
+    if (!a) {
+      var recent = acct.list.slice(-4).reverse();
+      var recentHtml = '';
+      if (recent.length) {
+        recentHtml = '<div class="acct-recent"><span class="acct-recent-label">本机账号</span>' +
+          recent.map(function (x) { return '<button class="acct-chip" type="button" data-acct="' + esc(x.name) + '">' + esc(x.name) + '</button>'; }).join('') +
+          '</div>';
+      }
+      body.innerHTML =
+        '<div class="acct-form">' +
+          '<input id="acctName" class="acct-input" type="text" maxlength="12" autocomplete="username" placeholder="账号名（2-12 字，中文/字母/数字）">' +
+          '<input id="acctPwd" class="acct-input" type="password" maxlength="64" autocomplete="current-password" placeholder="密码（至少 4 位，忘了无法找回）">' +
+        '</div>' +
+        '<div class="acct-actions">' +
+          '<button id="btnAcctLogin" class="btn btn-ice" type="button">🔑 登录</button>' +
+          '<button id="btnAcctRegister" class="btn btn-gold" type="button">✨ 注册并上传本机存档</button>' +
+        '</div>' + recentHtml;
+      setAcctStatus('未登录 · 本机游客存档', '');
+    } else {
+      body.innerHTML =
+        '<div class="acct-who">' +
+          '<span class="acct-avatar">' + esc(String(a.name).slice(0, 1)) + '</span>' +
+          '<div class="acct-who-text"><b id="acctNameLabel">' + esc(a.name) + '</b><span id="acctMeta">' + esc('账号 ID ' + a.id.slice(0, 8) + '… · ' + timeAgo(a.lastSync)) + '</span></div>' +
+        '</div>' +
+        '<div class="acct-actions">' +
+          '<button id="btnAcctSync" class="btn btn-ice btn-small" type="button">☁ 立即上传</button>' +
+          '<button id="btnAcctPull" class="btn btn-ghost btn-small" type="button">⬇ 从云端恢复</button>' +
+          '<button id="btnAcctSwitch" class="btn btn-ghost btn-small" type="button">🔁 切换账号</button>' +
+          '<button id="btnAcctLogout" class="btn btn-danger-ghost btn-small" type="button">退出登录</button>' +
+        '</div>';
+      setAcctStatus(acctNotice ? acctNotice.text : (a.lastSync ? ('已同步 · ' + timeAgo(a.lastSync)) : '已登录 · 等待首次同步'),
+        acctNotice ? acctNotice.cls : (a.lastSync ? 'ok' : 'busy'));
+    }
+  }
+  function initAccount() {
+    var body = $('acctBody'); if (!body) return;
+    body.addEventListener('click', function (e) {
+      var chip = e.target.closest('[data-acct]');
+      if (chip) {
+        var inp = $('acctName'); if (inp) inp.value = chip.getAttribute('data-acct');
+        var pw = $('acctPwd'); if (pw) pw.focus();
+        return;
+      }
+      if (e.target.closest('#btnAcctLogin')) { acctLogin(($('acctName') || {}).value, ($('acctPwd') || {}).value); return; }
+      if (e.target.closest('#btnAcctRegister')) { acctRegister(($('acctName') || {}).value, ($('acctPwd') || {}).value); return; }
+      if (e.target.closest('#btnAcctSync')) { SFX('click'); acctPush(false); return; }
+      if (e.target.closest('#btnAcctPull')) { SFX('click'); acctPull(); return; }
+      if (e.target.closest('#btnAcctSwitch')) { SFX('click'); acctSwitch(); return; }
+      if (e.target.closest('#btnAcctLogout')) { SFX('click'); acctLogout(); return; }
+    });
+    body.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      if (!e.target.classList.contains('acct-input')) return;
+      e.preventDefault();
+      var loginBtn = $('btnAcctLogin');
+      if (loginBtn) loginBtn.click();
+    });
+    renderAccount();
+    if (acct.current) {
+      updateAcctMeta();
+      acctSyncOnLoad();
+    }
+  }
+  // 打开游戏时先比对云端：云端更新就提示「从云端恢复」，绝不用旧的本机存档覆盖云端新进度
+  function acctSyncOnLoad() {
+    var a = currentAccount();
+    if (!a || !Cloud) return Promise.resolve(false);
+    var keys = Cloud.keysFromB64(a.keys);
+    if (!keys) return Promise.resolve(false);
+    setAcctStatus('正在检查云端存档…', 'busy');
+    return Cloud.cloud.pull(a.id).then(function (r) {
+      if (!r.found) return acctPush(true);
+      var remoteTs = Number(r.doc.ts || 0);
+      var localTs = Number(save.cloudSavedAt || 0);
+      if (remoteTs > localTs + 2000) {
+        acctNotice = { text: '云端有更新的存档 · 可点「从云端恢复」', cls: 'warn' };
+        setAcctStatus(acctNotice.text, 'warn');
+        return false;
+      }
+      return acctPush(true);
+    }, function () {
+      setAcctStatus('云端暂时不可达 · 进度仅保存在本机', 'err');
+      return false;
+    }).then(function (v) { updateAcctMeta(); return v; });
+  }
+
   function renderHome() {
-    renderChips(); renderHero(); renderRoster(); renderLineupPanel(); renderModeCards(); renderEquip(); renderRebirth();
+    renderChips(); renderHero(); renderRoster(); renderLineupPanel(); renderModeCards(); renderEquip(); renderRebirth(); renderAccount();
   }
 
   /* ============================================================
@@ -782,7 +1181,7 @@
     $('battleScreen').classList.add('hidden');
     $('app').classList.remove('hidden');
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.11.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.12.0');
     renderHome();
     startHomeAnim();
     checkServerStatus();
@@ -2828,8 +3227,9 @@
     });
 
     var fv = $('footerVer');
-    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.11.0');
+    if (fv) fv.textContent = 'v' + ((typeof CFG !== 'undefined' && CFG.VERSION) || '2.12.0');
     renderHome();
+    initAccount();
     startHomeAnim();
     initHallChat();
     checkServerStatus();

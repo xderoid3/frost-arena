@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""雪境乱斗 v2.11 前端端到端冒烟测试（Playwright + Chromium 无头）
-覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / 尸变剑士1.0 ASD 研究体解锁与双技能 / BOSS 25% 装甲 + 45% 黑暗半固体材料掉落 / BOSS挑战 5 BOSS +350 金币 / BOSS挑战每日 3 次上限与跨日重置 / BOSS 25% 材料掉落 / 大厅聊天（跨客户端收发 / 在线人数 / XSS 转义 / 限速 / 安全审核：链接·广告联系方式·辱骂低俗·刷屏·重复·绕过客户端拦截·举报屏蔽 / 进对局断开与返回重连） / 无尽 PVE / 公共免费中继联机 PVE + PVP
+"""雪境乱斗 v2.12 前端端到端冒烟测试（Playwright + Chromium 无头）
+覆盖：新手教程 / 主页 / 重生金币倍率 / 2倍速 / 阵容与扩容 / 雪人双技能 / 盔甲解锁与双技能 / 熔岩弓箭手解锁与双技能 / 尸变剑士1.0 ASD 研究体解锁与双技能 / BOSS 25% 装甲 + 45% 黑暗半固体材料掉落 / BOSS挑战 5 BOSS +350 金币 / BOSS挑战每日 3 次上限与跨日重置 / BOSS 25% 材料掉落 / 大厅聊天（跨客户端收发 / 在线人数 / XSS 转义 / 限速 / 安全审核：链接·广告联系方式·辱骂低俗·刷屏·重复·绕过客户端拦截·举报屏蔽 / 进对局断开与返回重连） / 无尽 PVE / 公共免费中继联机 PVE + PVP / 账号云存档（注册·跨端登录·密码错误·云端更新保护·离线兜底）
 """
-import re, sys, time
+import json, re, sys, time
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8090/index.html"
@@ -69,7 +69,7 @@ with sync_playwright() as p:
     check(not page.locator("#modalRoot").is_visible(), "教程弹窗可关闭")
     page.reload(wait_until="load"); page.wait_for_timeout(700)
     check(not page.locator("#modalRoot").is_visible(), "已看过教程后刷新不再自动弹出")
-    check(page.locator("#footerVer").inner_text().strip() == "v2.11.0", "页脚版本 v2.11.0")
+    check(page.locator("#footerVer").inner_text().strip() == "v2.12.0", "页脚版本 v2.12.0")
 
     print("== 主页 / 阵容 / 扩容 ==")
     check(page.locator("#roster .char-card").count() == 7, "首页角色卡 = 7（弓箭手/剑士/前锋/雪人/盔甲/熔岩弓箭手/尸变剑士1.0 ASD 研究体）")
@@ -781,6 +781,111 @@ with sync_playwright() as p:
     check(got_back, "重连后消息收发恢复正常，另一客户端可收到")
 
     ctx7.close(); ctx8.close()
+
+
+    print("== v2.12.0 账号与云存档（跨端登录 / 加密上传）==")
+    import json as _json
+    cloud_store = {}
+    def _mock_cloud(route):
+        url = route.request.url
+        m = re.search(r"/v2/[^/]+/u/([^/?#]+)", url)
+        key = m.group(1) if m else "?"
+        if route.request.method in ("GET", "HEAD", "OPTIONS"):
+            if key in cloud_store:
+                route.fulfill(status=200, content_type="application/json", body=_json.dumps(cloud_store[key], ensure_ascii=False))
+            else:
+                route.fulfill(status=404, content_type="application/json", body='{"error":"NotFound"}')
+            return
+        try:
+            cloud_store[key] = _json.loads(route.request.post_data or "{}")
+            route.fulfill(status=200, content_type="application/json", body='{"success":true}')
+        except Exception:
+            route.fulfill(status=400, content_type="application/json", body='{"error":"bad"}')
+
+    def new_device():
+        c = browser.new_context(viewport={"width": 420, "height": 900})
+        c.route("https://mantledb.sh/**", _mock_cloud)
+        pg = c.new_page(); hook(pg, "ACCT")
+        pg.goto(BASE, wait_until="load"); pg.wait_for_timeout(450)
+        pg.evaluate("""() => { const s = JSON.parse(localStorage.getItem('frost_arena_save_v1')||'{}'); s.tutorialSeen = true; localStorage.setItem('frost_arena_save_v1', JSON.stringify(s)); }""")
+        pg.reload(wait_until="load"); pg.wait_for_timeout(400)
+        return c, pg
+
+    acct_ctx, apa = new_device()
+    check(apa.locator("#accountCard").is_visible(), "主页显示「账号与云存档」卡片")
+    check(apa.locator("#acctName").count() == 1 and apa.locator("#acctPwd").count() == 1 and apa.locator("#btnAcctLogin").count() == 1 and apa.locator("#btnAcctRegister").count() == 1, "未登录视图：账号名 / 密码输入 + 登录 + 注册按钮")
+    check("未登录" in apa.inner_text("#acctStatus"), "默认状态：未登录（本机游客存档）")
+    apa.evaluate("""() => { const s = JSON.parse(localStorage.getItem('frost_arena_save_v1')||'{}'); Object.assign(s,{tutorialSeen:true,gold:640,rebirths:1}); localStorage.setItem('frost_arena_save_v1', JSON.stringify(s)); }""")
+    apa.reload(wait_until="load"); apa.wait_for_timeout(400)
+    check(apa.inner_text("#chipGold") == "640", "播种本机存档：金币 640")
+    apa.fill("#acctName", "a"); apa.fill("#acctPwd", "1234"); apa.click("#btnAcctRegister"); apa.wait_for_timeout(250)
+    check("至少 2 个字符" in last_toast(apa), "账号名过短被拦截")
+    apa.fill("#acctName", "雪鸮甲"); apa.fill("#acctPwd", "12"); apa.click("#btnAcctRegister"); apa.wait_for_timeout(250)
+    check("密码至少 4 位" in last_toast(apa), "密码过短被拦截")
+    apa.fill("#acctPwd", "abcd1234"); apa.click("#btnAcctRegister")
+    reg_ok = wait_for(apa, lambda pg: "已登录" in pg.inner_text("#acctStatus"), timeout=25000)
+    check(reg_ok, "注册成功并自动登录")
+    check(apa.locator("#acctNameLabel").inner_text() == "雪鸮甲", "登录后显示账号名")
+    check("账号 ID" in apa.inner_text("#acctMeta") and "同步" in apa.inner_text("#acctMeta"), "显示账号 ID 与同步时间")
+    check(len(cloud_store) == 1, "云端写入 1 条存档")
+    doc = list(cloud_store.values())[0] if cloud_store else {}
+    check(all(k in doc for k in ("salt", "iter", "iv", "ct", "tag", "ver")), "云存档结构：salt / iter / iv / ct / tag / ver")
+    dumped = _json.dumps(doc, ensure_ascii=False)
+    check("name" not in doc and '"gold"' not in dumped and "雪鸮甲" not in dumped, "云端只有密文：无明文昵称字段、无进度字段")
+    check(apa.evaluate("JSON.parse(localStorage.getItem('frost_arena_save_v1')).name") == "雪鸮甲", "账号名同步为游戏内昵称")
+    check(apa.locator("#btnAcctSync").count() == 1 and apa.locator("#btnAcctPull").count() == 1 and apa.locator("#btnAcctSwitch").count() == 1 and apa.locator("#btnAcctLogout").count() == 1, "登录视图：立即上传 / 从云端恢复 / 切换账号 / 退出登录")
+
+    apa.click("#btnAcctLogout"); apa.wait_for_timeout(500)
+    check("未登录" in apa.inner_text("#acctStatus") and apa.locator("#btnAcctLogin").count() == 1, "退出登录回到游客视图")
+    check(apa.inner_text("#chipGold") == "640" and apa.evaluate("JSON.parse(localStorage.getItem('frost_arena_save_v1')).name") != "雪鸮甲", "退出登录恢复本机游客存档（昵称不残留账号名）")
+
+    bctx, bpa = new_device()
+    check(bpa.inner_text("#chipGold") == "0", "第二台设备初始为全新存档（金币 0）")
+    bpa.fill("#acctName", "雪鸮甲"); bpa.fill("#acctPwd", "wrong999"); bpa.click("#btnAcctLogin")
+    wrong_ok = wait_for(bpa, lambda pg: "密码错误" in pg.inner_text("#acctStatus"), timeout=20000)
+    check(wrong_ok, "密码错误被拒绝（不返回存档）")
+    bpa.fill("#acctPwd", "abcd1234"); bpa.click("#btnAcctLogin")
+    login_ok = wait_for(bpa, lambda pg: ("已登录" in pg.inner_text("#acctStatus") or "已同步" in pg.inner_text("#acctStatus")), timeout=25000)
+    check(login_ok and bpa.inner_text("#chipGold") == "640", "跨端登录成功：新设备取回金币 640")
+    check(bpa.evaluate("JSON.parse(localStorage.getItem('frost_arena_save_v1')).name") == "雪鸮甲", "跨端登录后昵称同步为账号名")
+
+    # 本机旧存档保护：云端更新时不许用旧档覆盖
+    bpa.evaluate("""() => { const s = JSON.parse(localStorage.getItem('frost_arena_save_v1')); s.gold = 9; s.cloudSavedAt = 1; localStorage.setItem('frost_arena_save_v1', JSON.stringify(s)); }""")
+    bpa.reload(wait_until="load"); bpa.wait_for_timeout(400)
+    stale_ok = wait_for(bpa, lambda pg: "云端有更新" in pg.inner_text("#acctStatus"), timeout=20000)
+    check(stale_ok, "打开游戏时检测到云端更新：提示「从云端恢复」")
+    check(bpa.inner_text("#chipGold") == "9" and "640" not in _json.dumps(cloud_store, ensure_ascii=False), "不会用旧的本机存档覆盖云端新进度")
+    bpa.click("#btnAcctPull"); bpa.wait_for_timeout(400)
+    check(bpa.locator("#modalRoot").is_visible() and "云端" in bpa.locator("#modalCard").inner_text(), "从云端恢复前有二次确认")
+    bpa.click("#confirmOkBtn")
+    pull_ok = wait_for(bpa, lambda pg: "已从云端恢复" in pg.inner_text("#acctStatus"), timeout=20000)
+    check(pull_ok and bpa.inner_text("#chipGold") == "640", "从云端恢复成功：金币回到 640")
+
+    # 游玩后自动同步
+    bpa.click('.char-card[data-id="swordsman"]'); bpa.wait_for_timeout(400)
+    auto_ok = wait_for(bpa, lambda pg: "已同步" in pg.inner_text("#acctStatus"), timeout=20000)
+    check(auto_ok, "对局外的进度变更会自动加密上传")
+    c3, cpa = new_device()
+    cpa.fill("#acctName", "雪鸮甲"); cpa.fill("#acctPwd", "abcd1234"); cpa.click("#btnAcctLogin")
+    sync_ok = wait_for(cpa, lambda pg: ("已登录" in pg.inner_text("#acctStatus") or "已同步" in pg.inner_text("#acctStatus")), timeout=25000)
+    check(sync_ok and cpa.inner_text("#heroName") == "剑士", "第三台设备登录后拿到最新进度（主战=剑士）")
+
+    # 离线兜底：断网时仍可玩本机存档
+    bctx2 = browser.new_context(viewport={"width": 420, "height": 900})
+    bctx2.route("https://mantledb.sh/**", lambda route: route.abort())
+    off = bctx2.new_page(); hook(off, "OFF")
+    off.goto(BASE, wait_until="load"); off.wait_for_timeout(400)
+    off.evaluate("""() => { const s = JSON.parse(localStorage.getItem('frost_arena_save_v1')||'{}'); s.tutorialSeen = true; localStorage.setItem('frost_arena_save_v1', JSON.stringify(s)); }""")
+    off.reload(wait_until="load"); off.wait_for_timeout(400)
+    off.fill("#acctName", "雪鸮甲"); off.fill("#acctPwd", "abcd1234"); off.click("#btnAcctLogin")
+    off_ok = wait_for(off, lambda pg: "不可达" in pg.inner_text("#acctStatus"), timeout=25000)
+    check(off_ok and off.locator("#app").is_visible() and off.inner_text("#chipGold") == "0" and off.locator("#btnAcctLogin").count() == 1, "云端不可达时提示「云存档服务不可达」，单机存档照常可玩")
+    off.click('.mode-card[data-mode="small"]'); off.wait_for_timeout(200)
+    check(off.locator('.mode-card[data-mode="small"]').get_attribute("class").find("active") >= 0, "断云时仍可切换单机模式（离线可玩）")
+    # 只过滤本次账号测试预期内的网络噪音（404 探测 + 主动断网 ERR_FAILED）
+    _expected = ("status of 404", "net::ERR_FAILED")
+    errors[:] = [e for e in errors if not (("[ACCT]" in e or "[OFF]" in e) and any(k in e for k in _expected))]
+    acct_ctx.close(); bctx.close(); c3.close(); bctx2.close()
 
     page.screenshot(path="/tmp/frost_home_v2.png", full_page=False)
     browser.close()

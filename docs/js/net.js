@@ -216,6 +216,30 @@
     return this._sendPacket(0x30, body);
   };
 
+  /* 发布保留消息（retained，QoS1）：公共 Broker 会把最后一条保留消息存下来，
+   * 后来订阅该主题的客户端立刻收到 —— 用于「账号云存档」这类无后端持久化。
+   * obj 传对象按 JSON 序列化；传空字符串则清除该主题的保留消息。
+   * cb(topic) 在收到 PUBACK 后回调（未确认时会按 QoS1 规则重发）。 */
+  MqttClient.prototype.publishRetained = function (topic, obj, cb) {
+    if (!this.connected) return false;
+    var t = utf8(topic);
+    var text = obj === '' || obj == null ? '' : (typeof obj === 'string' ? obj : JSON.stringify(obj));
+    var payload = utf8(text);
+    var pid = this._nextPid();
+    var body = new Uint8Array(4 + t.length + payload.length);
+    body[0] = (t.length >> 8) & 255; body[1] = t.length & 255;
+    body.set(t, 2);
+    body[2 + t.length] = (pid >> 8) & 255; body[3 + t.length] = pid & 255;
+    body.set(payload, 4 + t.length);
+    var first = 0x33; // PUBLISH | QoS1 | RETAIN
+    var ok = this._sendPacket(first, body);
+    if (ok) {
+      this._qos1[pid] = { first: first, body: body, tries: 0, next: Date.now() + 1200, cb: cb || null };
+      this._ensureQosTimer();
+    }
+    return ok;
+  };
+
   MqttClient.prototype._startHb = function () {
     var self = this;
     this._stopHb();
@@ -286,7 +310,11 @@
     } else if (type === 4) { // PUBACK
       if (body.length >= 2) {
         var ackPid = (body[0] << 8) | body[1];
-        if (this._qos1 && this._qos1[ackPid]) delete this._qos1[ackPid];
+        if (this._qos1 && this._qos1[ackPid]) {
+          var q1 = this._qos1[ackPid];
+          delete this._qos1[ackPid];
+          if (q1.cb) { try { q1.cb(); } catch (e) {} }
+        }
       }
     } else if (type === 9) {
       // SUBACK：忽略
